@@ -31,11 +31,13 @@ Fonte visual: [globals.css](../src/app/globals.css). Marca e metadados: [site.ts
 | Elemento | Regra implementada |
 |---|---|
 | Tipografia | Inter pelo `next/font`; fallback do sistema. Evitar outro download de fonte no CSS |
-| Ação primária | `--brand-500: #4f46e5`; hover `--brand-600: #4338ca`; texto branco |
-| Superfícies | `background`, `card`, `muted`; bordas `border` e `card-border` |
+| Paleta | Preto e amarelo. Escuro: fundo `#0a0a0a`, cartão `#141414`, borda `#2a2a2a`. Claro: fundo branco, texto `#0a0a0a`, rodapé preto |
+| Ação primária | `--brand-500: #facc15`; hover `--brand-600: #eab308`; texto **preto** (`text-brand-fg` / `--brand-fg`). Nunca texto branco sobre amarelo |
+| Superfícies | `background`, `card`, `muted`; bordas `border` e `card-border`. `gray-*` e `slate-*` do Tailwind foram redefinidos como neutros |
 | Texto | `foreground` para conteúdo; `muted-fg` para apoio |
-| Resultado | `success`, `error`, `warning`, com versões próprias no tema escuro |
-| Marca no texto escuro | `text-brand` e texto `--brand-500` usam `--brand-400`; fundos de ação mantêm a cor primária |
+| Resultado | `success`, `error`, `warning`; no escuro o aviso é laranja para não se confundir com a marca |
+| Marca no texto | `text-brand` e texto `--brand-500` usam `--brand-text`: dourado `--brand-700: #a16207` no claro (amarelo puro não tem contraste sobre branco) e amarelo `--brand-500` no escuro |
+| Foco | `--focus-ring`: preto no claro, amarelo no escuro; também aplicado aos `ring-brand` |
 | Forma | Tokens de raio existentes, de 4 a 24 px; 10 px nos controles novos |
 | Espaço | Escala Tailwind em múltiplos de 4 px; conteúdo com respiro de 16 px no celular |
 | Largura | Até 1152 px na navegação e catálogo; formulários e ajuda mais estreitos |

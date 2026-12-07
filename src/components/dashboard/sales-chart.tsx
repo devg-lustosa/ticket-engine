@@ -25,21 +25,24 @@ function getCSSVar(name: string) {
 
 export function SalesChart({ data }: SalesChartProps) {
   const [colors, setColors] = useState({
-    border: "#374151",
+    border: "#2a2a2a",
     mutedFg: "#9ca3af",
-    tooltipBg: "#1f2937",
-    tooltipBorder: "#374151",
+    tooltipBg: "#141414",
+    tooltipBorder: "#2a2a2a",
     tooltipText: "#f3f4f6",
+    line: "#facc15",
   });
 
   useEffect(() => {
     function read() {
       setColors({
-        border: getCSSVar("--border") || "#374151",
+        border: getCSSVar("--border") || "#2a2a2a",
         mutedFg: getCSSVar("--muted-fg") || "#9ca3af",
-        tooltipBg: getCSSVar("--card") || "#1f2937",
-        tooltipBorder: getCSSVar("--card-border") || "#374151",
+        tooltipBg: getCSSVar("--card") || "#141414",
+        tooltipBorder: getCSSVar("--card-border") || "#2a2a2a",
         tooltipText: getCSSVar("--foreground") || "#f3f4f6",
+        // Bright yellow on black; deeper gold so the line stays visible on white.
+        line: getCSSVar(document.documentElement.classList.contains("dark") ? "--brand-500" : "--brand-600") || "#facc15",
       });
     }
     read();
@@ -56,9 +59,9 @@ export function SalesChart({ data }: SalesChartProps) {
           <Line
             type="monotone"
             dataKey="vendas"
-            stroke="#10b981"
+            stroke={colors.line}
             strokeWidth={3}
-            dot={{ r: 4, fill: "#10b981", strokeWidth: 0 }}
+            dot={{ r: 4, fill: colors.line, strokeWidth: 0 }}
             activeDot={{ r: 6 }}
           />
           <CartesianGrid stroke={colors.border} strokeDasharray="3 3" vertical={false} />
@@ -85,7 +88,7 @@ export function SalesChart({ data }: SalesChartProps) {
               borderRadius: "8px",
               color: colors.tooltipText,
             }}
-            itemStyle={{ color: "#10b981", fontWeight: "bold" }}
+            itemStyle={{ color: colors.line, fontWeight: "bold" }}
             formatter={(value: any) => [`R$ ${Number(value).toFixed(2)}`, "Faturamento"]}
             labelStyle={{ color: colors.mutedFg, marginBottom: "4px" }}
           />

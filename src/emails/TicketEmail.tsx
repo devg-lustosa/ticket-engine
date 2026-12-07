@@ -31,8 +31,8 @@ export const TicketEmail = ({
   return (
     <Html lang="pt-BR">
       <Head />
-      <Body style={{ fontFamily: "sans-serif", backgroundColor: "#f6f9fc", padding: "20px 0" }}>
-        <Container style={{ backgroundColor: "#ffffff", border: "1px solid #e6ebf1", borderRadius: "8px", padding: "40px", maxWidth: "600px", margin: "0 auto" }}>
+      <Body style={{ fontFamily: "sans-serif", backgroundColor: "#f5f5f4", padding: "20px 0" }}>
+        <Container style={{ backgroundColor: "#ffffff", border: "1px solid #e7e5e4", borderTop: "4px solid #facc15", borderRadius: "8px", padding: "40px", maxWidth: "600px", margin: "0 auto" }}>
           <Heading style={{ color: "#333", fontSize: "24px", textAlign: "center", marginBottom: "20px" }}>
             Seu ingresso está garantido! 🎉
           </Heading>

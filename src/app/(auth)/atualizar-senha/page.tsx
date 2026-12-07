@@ -12,8 +12,8 @@ export default function AtualizarSenhaPage() {
     <main className="min-h-dvh bg-background flex flex-col">
       <header className="flex items-center justify-between px-6 py-4 border-b border-border">
         <Link href="/" className="flex items-center gap-2 font-bold text-foreground hover:opacity-80 transition-opacity" data-tooltip="Ticket Engine">
-          <div className="bg-gradient-to-br from-brand to-purple-600 p-1.5 rounded-lg shadow-sm shadow-brand/20">
-            <Ticket className="h-4 w-4 text-white" />
+          <div className="bg-gradient-to-br from-brand to-[var(--accent-500)] p-1.5 rounded-lg shadow-sm shadow-brand/20">
+            <Ticket className="h-4 w-4 text-brand-fg" />
           </div>
           <span className="text-sm font-semibold">Ticket Engine</span>
         </Link>
@@ -49,7 +49,7 @@ export default function AtualizarSenhaPage() {
               <button
                 type="submit"
                 disabled={isPending}
-                className="mt-2 w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-brand/20 transition hover:bg-brand-dark active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
+                className="mt-2 w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-brand-fg shadow-sm shadow-brand/20 transition hover:bg-brand-dark active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {isPending ? "Salvando..." : "Salvar nova senha"}
               </button>

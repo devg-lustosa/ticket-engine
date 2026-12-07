@@ -50,7 +50,7 @@ export function ChangeRoleSelect({ email, currentRole }: ChangeRoleSelectProps) 
         className={`appearance-none text-xs px-2.5 py-1 pr-6 rounded-md font-medium border outline-none cursor-pointer transition-colors disabled:opacity-50
           ${currentRole === 'ORGANIZER' 
             ? 'bg-brand/10 text-brand border-brand/20 hover:bg-brand/20' 
-            : 'bg-blue-500/10 text-blue-400 border-blue-500/20 hover:bg-blue-500/20'
+            : 'bg-muted text-foreground border-border hover:bg-border'
           }`}
       >
         <option value="ORGANIZER">Organizador</option>

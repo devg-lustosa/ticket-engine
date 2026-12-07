@@ -106,7 +106,7 @@ export default async function StaffDashboardPage({ searchParams }: { searchParam
             {dbUser.role === "ORGANIZER" && (
               <Link
                 href="/painel/eventos/novo"
-                className="flex items-center gap-2 px-5 py-2.5 bg-brand text-white text-sm font-medium rounded-lg hover:bg-brand/90 transition-colors" data-tooltip="Criar Evento"
+                className="flex items-center gap-2 px-5 py-2.5 bg-brand text-brand-fg text-sm font-medium rounded-lg hover:bg-brand/90 transition-colors" data-tooltip="Criar Evento"
               >
                 <Plus size={16} />
                 Criar Evento
@@ -248,7 +248,7 @@ export default async function StaffDashboardPage({ searchParams }: { searchParam
                           </div>
                           <div className="mt-1 w-full bg-border rounded-full h-1.5">
                             <div
-                              className="bg-blue-500 h-1.5 rounded-full transition-all"
+                              className="bg-brand h-1.5 rounded-full transition-all"
                               style={{ width: eventTicketsSold > 0 ? `${(eventCheckins / eventTicketsSold) * 100}%` : "0%" }}
                             ></div>
                           </div>

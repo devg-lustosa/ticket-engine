@@ -85,9 +85,9 @@ export function TicketCard({ ticket }: TicketCardProps) {
         <div className="absolute top-[280px] -right-4 h-8 w-8 rounded-full bg-[var(--background)] border-l border-[var(--border)]" />
 
         {/* Header do Ingresso (Cores da Marca) */}
-        <div className="bg-[var(--brand-500)] p-6 text-white text-center">
+        <div className="bg-[var(--brand-500)] p-6 text-brand-fg text-center">
           <h3 className="text-xl font-bold line-clamp-2">{ticket.batch.event.title}</h3>
-          <p className="mt-1 text-sm font-medium text-white/80 uppercase tracking-wider">{ticket.batch.name}</p>
+          <p className="mt-1 text-sm font-medium text-brand-fg/75 uppercase tracking-wider">{ticket.batch.name}</p>
         </div>
 
         {/* Corpo (Info) */}
@@ -250,7 +250,7 @@ export function TicketCard({ ticket }: TicketCardProps) {
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="flex-1 rounded-xl bg-[var(--brand-500)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-600)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex justify-center items-center" aria-label="Confirmar transferência do ingresso" data-tooltip="Confirmar transferência do ingresso"
+                  className="flex-1 rounded-xl bg-[var(--brand-500)] px-4 py-2 text-sm font-semibold text-brand-fg hover:bg-[var(--brand-600)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex justify-center items-center" aria-label="Confirmar transferência do ingresso" data-tooltip="Confirmar transferência do ingresso"
                 >
                   {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Salvar Titular"}
                 </button>

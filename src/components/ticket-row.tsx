@@ -330,7 +330,7 @@ export function TicketRow({ ticket }: TicketRowProps) {
                 </button>
                 <button
                   type="submit" disabled={isLoading}
-                  className="flex-1 rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark transition-colors disabled:opacity-50 flex justify-center items-center" aria-label="Confirmar transferência do ingresso" data-tooltip="Confirmar transferência do ingresso"
+                  className="flex-1 rounded-xl bg-brand px-4 py-2 text-sm font-semibold text-brand-fg hover:bg-brand-dark transition-colors disabled:opacity-50 flex justify-center items-center" aria-label="Confirmar transferência do ingresso" data-tooltip="Confirmar transferência do ingresso"
                 >
                   {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Transferir"}
                 </button>

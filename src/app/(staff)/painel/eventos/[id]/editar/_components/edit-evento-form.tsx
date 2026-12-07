@@ -694,7 +694,7 @@ export function EditEventoForm({ organizerId, initialData }: { organizerId: stri
             <button
               onClick={handleSubmit}
               disabled={isLoading}
-              className="flex items-center gap-2 px-6 py-2.5 bg-brand hover:bg-brand/90 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60 disabled:cursor-not-allowed" aria-label="Salvar alterações do evento" data-tooltip="Salvar alterações do evento"
+              className="flex items-center gap-2 px-6 py-2.5 bg-brand hover:bg-brand/90 text-brand-fg text-sm font-semibold rounded-lg transition-colors disabled:opacity-60 disabled:cursor-not-allowed" aria-label="Salvar alterações do evento" data-tooltip="Salvar alterações do evento"
             >
               {isLoading ? (
                 <span className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full" />
@@ -707,7 +707,7 @@ export function EditEventoForm({ organizerId, initialData }: { organizerId: stri
             <button
               onClick={() => setStep((s) => s + 1)}
               disabled={!canProceed()}
-              className="flex items-center gap-2 px-6 py-2.5 bg-brand hover:bg-brand/90 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed" data-tooltip="Próximo"
+              className="flex items-center gap-2 px-6 py-2.5 bg-brand hover:bg-brand/90 text-brand-fg text-sm font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed" data-tooltip="Próximo"
             >
               Próximo
               <ArrowRight size={16} />

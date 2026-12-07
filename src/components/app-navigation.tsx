@@ -62,7 +62,7 @@ export function AppNavigation() {
         {loaded && (user ? <div className="relative">
           <button className="nav-control max-w-40" aria-expanded={open === "Conta"} aria-controls="nav-account" onClick={() => toggle("Conta")} aria-label={"Abrir opções da conta de " + (user.nickname || user.name)} data-tooltip={"Abrir opções da conta de " + (user.nickname || user.name)}><UserRound size={18} className="sm:hidden" aria-hidden="true" /><span className="hidden truncate sm:inline">{user.nickname || user.name}</span><ChevronDown size={15} aria-hidden="true" /></button>
           {open === "Conta" && <div id="nav-account" className="nav-popover right-0"><Link href="/minha-conta" onClick={close}>Minha conta</Link><Link href="/perfil" onClick={close}>Perfil e privacidade</Link><form action="/api/auth/signout" method="POST"><button className="w-full text-left text-error" type="submit">Sair da conta</button></form></div>}
-        </div> : <Link href="/login" className="nav-control bg-brand text-white">Entrar</Link>)}
+        </div> : <Link href="/login" className="nav-control bg-brand text-brand-fg">Entrar</Link>)}
       </div>
     </div>
     <nav aria-label="Navegação principal" className="app-navigation-links">

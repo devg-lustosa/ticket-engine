@@ -154,7 +154,7 @@ export default function PerfilForm({ initialHideFromAttendees }: { initialHideFr
               <button
                 type="submit"
                 disabled={status === "loading"}
-                className="w-full flex items-center justify-center gap-2 bg-brand text-white rounded-xl py-3 font-semibold hover:bg-brand/90 hover:shadow-md transition-all active:scale-[0.98] disabled:opacity-70 disabled:active:scale-100"
+                className="w-full flex items-center justify-center gap-2 bg-brand text-brand-fg rounded-xl py-3 font-semibold hover:bg-brand/90 hover:shadow-md transition-all active:scale-[0.98] disabled:opacity-70 disabled:active:scale-100"
               >
                 {status === "loading" ? "Atualizando..." : "Atualizar Senha"}
               </button>

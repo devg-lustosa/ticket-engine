@@ -94,7 +94,7 @@ export default async function TeamManagementPage() {
                       {member.role === "ORGANIZER" ? (
                         <Shield size={18} className="text-brand" />
                       ) : (
-                        <Users size={18} className="text-blue-400" />
+                        <Users size={18} className="text-muted-fg" />
                       )}
                     </div>
                     <div>
@@ -110,7 +110,7 @@ export default async function TeamManagementPage() {
                   
                   <div className="flex items-center gap-3">
                     {member.id === dbUser.id ? (
-                      <span className={`text-xs px-2.5 py-1 rounded-md font-medium border ${member.role === 'ORGANIZER' ? 'bg-brand/10 text-brand border-brand/20' : 'bg-blue-500/10 text-blue-400 border-blue-500/20'}`}>
+                      <span className={`text-xs px-2.5 py-1 rounded-md font-medium border ${member.role === 'ORGANIZER' ? 'bg-brand/10 text-brand border-brand/20' : 'bg-muted text-foreground border-border'}`}>
                         {member.role === "ORGANIZER" ? "Organizador" : "Segurança (Portaria)"}
                       </span>
                     ) : (

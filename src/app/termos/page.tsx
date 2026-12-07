@@ -28,7 +28,7 @@ export default function TermosPage() {
       {/* Content */}
       <div className="mx-auto max-w-3xl px-4 py-12 flex-1 w-full">
         <div className="mb-8 text-center animate-fade-in">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[var(--brand-100)] dark:bg-[var(--brand-900)] text-[var(--brand-600)] dark:text-[var(--brand-400)] mb-4">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[var(--brand-100)] dark:bg-[var(--brand-900)] text-[var(--brand-700)] dark:text-[var(--brand-400)] mb-4">
             <FileText size={32} />
           </div>ID). O Asaas é feito sob medida para
           <h1 className="text-3xl font-extrabold text-[var(--foreground)] tracking-tight">

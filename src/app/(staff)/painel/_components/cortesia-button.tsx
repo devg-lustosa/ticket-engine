@@ -119,7 +119,7 @@ export function CortesiaButton({
                   <label htmlFor={"courtesy-email-" + eventId} className="block text-sm font-medium mb-1">E-mail de Destino</label>
                   <input id={"courtesy-email-" + eventId} type="email" placeholder="O QR Code será enviado para este e-mail" required value={email} onChange={e => setEmail(e.target.value)} className="w-full bg-muted border border-border rounded-lg p-2.5 text-sm focus:outline-none focus:border-brand" />
                 </div>
-                <button type="submit" disabled={loading} className="w-full bg-brand text-white font-medium p-3 rounded-lg hover:bg-brand-dark transition-colors disabled:opacity-50 mt-2">
+                <button type="submit" disabled={loading} className="w-full bg-brand text-brand-fg font-medium p-3 rounded-lg hover:bg-brand-dark transition-colors disabled:opacity-50 mt-2">
                   {loading ? "Emitindo..." : "Emitir e Enviar por E-mail"}
                 </button>
               </form>

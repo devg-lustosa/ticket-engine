@@ -70,7 +70,7 @@ export function TicketsBox({ batches }: TicketsBoxProps) {
   return (
     <div className="sticky top-6 bg-[var(--card)] rounded-2xl shadow-xl border border-[var(--border)] overflow-hidden">
       {/* Header */}
-      <div className="bg-[var(--brand-500)] p-4 text-white text-center">
+      <div className="bg-[var(--brand-500)] p-4 text-brand-fg text-center">
         <h3 className="font-bold text-lg">Ingressos</h3>
       </div>
 
@@ -136,7 +136,7 @@ export function TicketsBox({ batches }: TicketsBoxProps) {
                       <button
                         onClick={() => change(batch.id, +1)}
                         disabled={qty >= available}
-                        className="w-8 h-8 rounded-full border border-[var(--brand-500)] bg-[var(--brand-500)] flex items-center justify-center text-white hover:bg-[var(--brand-600)] transition-colors disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Aumentar quantidade deste lote" data-tooltip="Aumentar quantidade deste lote"
+                        className="w-8 h-8 rounded-full border border-[var(--brand-500)] bg-[var(--brand-500)] flex items-center justify-center text-brand-fg hover:bg-[var(--brand-600)] transition-colors disabled:opacity-30 disabled:cursor-not-allowed" aria-label="Aumentar quantidade deste lote" data-tooltip="Aumentar quantidade deste lote"
                       >
                         <Plus size={14} />
                       </button>
@@ -171,7 +171,7 @@ export function TicketsBox({ batches }: TicketsBoxProps) {
           <button
             onClick={handleBuy}
             disabled={totalItems === 0}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-[var(--brand-500)] px-4 py-3 text-sm font-bold text-white transition hover:bg-[var(--brand-600)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100" aria-label="Continuar para o checkout" data-tooltip="Continuar para o checkout"
+            className="w-full flex items-center justify-center gap-2 rounded-xl bg-[var(--brand-500)] px-4 py-3 text-sm font-bold text-brand-fg transition hover:bg-[var(--brand-600)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100" aria-label="Continuar para o checkout" data-tooltip="Continuar para o checkout"
           >
             <ShoppingBag size={16} />
             {totalItems === 0 ? "Selecione um ingresso" : "Comprar"}

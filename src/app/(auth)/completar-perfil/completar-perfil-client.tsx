@@ -85,7 +85,7 @@ export default function CompletarPerfilClient({ user }: { user: any }) {
       )}
 
       <div className="w-full max-w-lg bg-card border border-border rounded-3xl p-8 shadow-xl relative overflow-hidden animate-fade-in">
-        <div className="absolute top-0 left-0 w-full h-32 bg-gradient-to-br from-brand/20 to-purple-600/20" />
+        <div className="absolute top-0 left-0 w-full h-32 bg-gradient-to-br from-brand/20 to-[var(--accent-500)]/20" />
         
         <div className="relative flex flex-col items-center text-center mb-8">
           <div className="relative group mb-6">
@@ -181,7 +181,7 @@ export default function CompletarPerfilClient({ user }: { user: any }) {
           <button
             type="submit"
             disabled={loading}
-            className="mt-6 w-full rounded-xl bg-brand py-3.5 text-sm font-bold text-white shadow-lg shadow-brand/25 transition hover:bg-brand-dark active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2" aria-label="Concluir meu cadastro" data-tooltip="Concluir meu cadastro"
+            className="mt-6 w-full rounded-xl bg-brand py-3.5 text-sm font-bold text-brand-fg shadow-lg shadow-brand/25 transition hover:bg-brand-dark active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2" aria-label="Concluir meu cadastro" data-tooltip="Concluir meu cadastro"
           >
             {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Finalizar Cadastro"}
           </button>

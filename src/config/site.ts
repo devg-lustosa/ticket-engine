@@ -36,9 +36,9 @@ export const siteConfig = {
    * Used for server-side metadata and any inline styles.
    */
   colors: {
-    primary: "#4f46e5",   // --brand-500
-    accent:  "#8b5cf6",   // --accent-500
-    dark:    "#0d0d14",   // --background (dark)
+    primary: "#facc15",   // --brand-500
+    accent:  "#f59e0b",   // --accent-500
+    dark:    "#0a0a0a",   // --background (dark)
   },
 
   /**

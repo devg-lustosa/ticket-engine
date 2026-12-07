@@ -213,7 +213,7 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
         <div className={`bg-[var(--card)] border ${step === 1 ? 'border-[var(--brand-500)]' : 'border-[var(--border)]'} rounded-2xl overflow-hidden transition-colors`}>
           <div className="bg-[var(--muted)] px-6 py-4 border-b border-[var(--border)] flex justify-between items-center">
             <h2 className="font-bold text-lg text-[var(--foreground)] flex items-center gap-2">
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${step === 1 ? 'bg-[var(--brand-500)] text-white' : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>1</span>
+              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${step === 1 ? 'bg-[var(--brand-500)] text-brand-fg' : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>1</span>
               Dados dos Participantes
             </h2>
             {step === 2 && (
@@ -261,7 +261,7 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
               <button
                 onClick={() => setStep(2)}
                 disabled={!validateStep1()}
-                className="w-full sm:w-auto ml-auto flex items-center justify-center gap-2 bg-[var(--brand-500)] text-white px-6 py-2.5 rounded-xl font-bold disabled:opacity-50 transition-all hover:bg-[var(--brand-600)]" data-tooltip="Ir para o Pagamento"
+                className="w-full sm:w-auto ml-auto flex items-center justify-center gap-2 bg-[var(--brand-500)] text-brand-fg px-6 py-2.5 rounded-xl font-bold disabled:opacity-50 transition-all hover:bg-[var(--brand-600)]" data-tooltip="Ir para o Pagamento"
               >
                 Ir para o Pagamento <ArrowRight size={16} />
               </button>
@@ -273,7 +273,7 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
         <div className={`bg-[var(--card)] border ${step === 2 ? 'border-[var(--brand-500)]' : 'border-[var(--border)]'} rounded-2xl overflow-hidden transition-colors`}>
           <div className="bg-[var(--muted)] px-6 py-4 border-b border-[var(--border)] flex justify-between items-center">
             <h2 className="font-bold text-lg text-[var(--foreground)] flex items-center gap-2">
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${step === 2 ? 'bg-[var(--brand-500)] text-white' : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>2</span>
+              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${step === 2 ? 'bg-[var(--brand-500)] text-brand-fg' : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400'}`}>2</span>
               Pagamento
             </h2>
           </div>
@@ -290,7 +290,7 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
                 <button
                   onClick={() => setPaymentMethod("PIX")}
                   aria-pressed={paymentMethod === "PIX"}
-                  className={`flex-1 flex flex-col items-center justify-center gap-2 py-4 rounded-xl border-2 transition-colors ${paymentMethod === "PIX" ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]' : 'border-[var(--border)] bg-[var(--muted)] text-[var(--muted-fg)] hover:border-gray-300 dark:hover:border-gray-700'}`} data-tooltip="Pix"
+                  className={`flex-1 flex flex-col items-center justify-center gap-2 py-4 rounded-xl border-2 transition-colors ${paymentMethod === "PIX" ? 'border-[var(--brand-500)] bg-[var(--brand-500)]/10 text-[var(--brand-500)]' : 'border-[var(--border)] bg-[var(--muted)] text-[var(--muted-fg)] hover:border-gray-300 dark:hover:border-gray-700'}`} data-tooltip="Pix"
                 >
                   <QrCode size={24} />
                   <span className="font-bold">Pix</span>
@@ -372,11 +372,11 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
               )}
 
               {paymentMethod === "PIX" && (
-                <div className="bg-[var(--success)]/10 border border-[var(--success)]/30 rounded-xl p-4 flex items-start gap-4 animate-in fade-in slide-in-from-top-4 duration-300">
-                  <div className="bg-[var(--success)]/20 p-2 rounded-lg">
-                    <QrCode size={24} className="text-[var(--success)]" />
+                <div className="bg-[var(--brand-500)]/10 border border-[var(--brand-500)]/30 rounded-xl p-4 flex items-start gap-4 animate-in fade-in slide-in-from-top-4 duration-300">
+                  <div className="bg-[var(--brand-500)]/20 p-2 rounded-lg">
+                    <QrCode size={24} className="text-[var(--brand-500)]" />
                   </div>
-                  <div className="text-sm text-[var(--success)]">
+                  <div className="text-sm text-foreground">
                     <p className="font-bold mb-1">Pagamento por Pix</p>
                     <p>O QR Code será gerado na próxima tela. O ingresso será liberado após a confirmação do pagamento.</p>
                   </div>
@@ -402,7 +402,7 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
               <button
                 onClick={handleSubmit}
                 disabled={loading || !validateStep2()}
-                className="w-full mt-6 flex items-center justify-center gap-2 bg-[var(--brand-500)] text-white px-6 py-4 rounded-xl font-extrabold text-lg shadow-[0_4px_14px_0_var(--brand-500)] hover:shadow-[0_6px_20px_var(--brand-500)] hover:-translate-y-0.5 transition-all disabled:opacity-50 disabled:shadow-none disabled:transform-none" aria-label="Gerar o pagamento deste pedido" data-tooltip="Gerar o pagamento deste pedido"
+                className="w-full mt-6 flex items-center justify-center gap-2 bg-[var(--brand-500)] text-brand-fg px-6 py-4 rounded-xl font-extrabold text-lg shadow-[0_4px_14px_0_var(--brand-500)] hover:shadow-[0_6px_20px_var(--brand-500)] hover:-translate-y-0.5 transition-all disabled:opacity-50 disabled:shadow-none disabled:transform-none" aria-label="Gerar o pagamento deste pedido" data-tooltip="Gerar o pagamento deste pedido"
               >
                 {loading ? <Loader2 className="animate-spin" /> : "Finalizar Compra"}
               </button>
@@ -419,7 +419,7 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
         {step === 3 && pixData && (
           <div className="bg-[var(--card)] border border-[var(--brand-500)] rounded-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-500 shadow-[0_0_30px_-5px_var(--brand-500)]">
             <div className="bg-[var(--brand-500)] px-6 py-4 border-b border-[var(--border)] text-center">
-              <h2 className="font-bold text-lg text-white">Escaneie o QR Code</h2>
+              <h2 className="font-bold text-lg text-brand-fg">Escaneie o QR Code</h2>
             </div>
             
             <div className="p-8 flex flex-col items-center justify-center">
@@ -507,7 +507,7 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
                   <button 
                     onClick={handleApplyCoupon}
                     disabled={couponLoading || !couponCode.trim()}
-                    className="bg-[var(--brand-500)] hover:bg-[var(--brand-600)] text-white disabled:bg-[var(--muted)] disabled:text-[var(--muted-fg)] px-3 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-100 flex items-center justify-center min-w-[80px]" aria-label="Aplicar cupom de desconto" data-tooltip="Aplicar cupom de desconto"
+                    className="bg-[var(--brand-500)] hover:bg-[var(--brand-600)] text-brand-fg disabled:bg-[var(--muted)] disabled:text-[var(--muted-fg)] px-3 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-100 flex items-center justify-center min-w-[80px]" aria-label="Aplicar cupom de desconto" data-tooltip="Aplicar cupom de desconto"
                   >
                     {couponLoading ? <Loader2 size={16} className="animate-spin" /> : "Aplicar"}
                   </button>
@@ -522,7 +522,7 @@ export function CheckoutFlow({ batches, totalValue, buyer, cardEnabled }: Checko
                 </div>
                 <button 
                   onClick={() => { setAppliedCoupon(null); setCouponCode(""); }}
-                  className="text-gray-400 hover:text-white" aria-label="Remover cupom de desconto" data-tooltip="Remover cupom de desconto"
+                  className="text-gray-400 hover:text-foreground" aria-label="Remover cupom de desconto" data-tooltip="Remover cupom de desconto"
                 >
                   <X size={16} />
                 </button>

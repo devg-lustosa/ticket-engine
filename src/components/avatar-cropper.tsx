@@ -109,7 +109,7 @@ export function AvatarCropper({ imageSrc, onCancel, onUploadSuccess }: { imageSr
           <button 
             onClick={handleSave} 
             disabled={loading}
-            className="px-6 py-2 bg-brand text-white font-medium rounded-xl hover:bg-brand/90 transition-colors flex items-center gap-2" data-tooltip="Salvar Foto"
+            className="px-6 py-2 bg-brand text-brand-fg font-medium rounded-xl hover:bg-brand/90 transition-colors flex items-center gap-2" data-tooltip="Salvar Foto"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin"/>}
             Salvar Foto

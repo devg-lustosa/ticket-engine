@@ -85,7 +85,7 @@ export function EventMap({ address }: EventMapProps) {
           type="fill-extrusion"
           minzoom={14}
           paint={{
-            'fill-extrusion-color': '#2a2a35',
+            'fill-extrusion-color': '#2a2a2a',
             'fill-extrusion-height': [
               'interpolate',
               ['linear'],
@@ -111,8 +111,8 @@ export function EventMap({ address }: EventMapProps) {
         <Marker longitude={coordinates.lng} latitude={coordinates.lat} anchor="bottom">
           <div className="relative flex flex-col items-center">
             {/* O "Pino" em si */}
-            <div className="w-8 h-8 bg-[#3b82f6] rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(59,130,246,0.5)] z-10">
-              <MapPin size={16} className="text-white" fill="currentColor" />
+            <div className="w-8 h-8 bg-[var(--brand-500)] rounded-full flex items-center justify-center shadow-[0_0_15px_rgba(250,204,21,0.5)] z-10">
+              <MapPin size={16} className="text-brand-fg" fill="currentColor" />
             </div>
             {/* Sombra embaixo do pino */}
             <div className="absolute -bottom-1 w-5 h-2 bg-black/60 rounded-[100%] blur-[2px]"></div>

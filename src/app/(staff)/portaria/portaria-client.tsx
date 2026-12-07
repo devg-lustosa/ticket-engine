@@ -15,7 +15,7 @@ const subscribeOnline = (notify: () => void) => {
   return () => { window.removeEventListener("online", notify); window.removeEventListener("offline", notify); };
 };
 const field = "w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground";
-const button = "rounded-lg bg-brand px-4 py-2 text-white disabled:opacity-40";
+const button = "rounded-lg bg-brand px-4 py-2 text-brand-fg disabled:opacity-40";
 
 export function PortariaClient({ actorId }: { actorId: string }) {
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
