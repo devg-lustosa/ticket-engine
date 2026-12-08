@@ -7,7 +7,7 @@ type Event = { id: string; slug: string; title: string };
 type State = {
   runId: string; phase: string; appUrl: string; controlUrl: string; token: string;
   password: string; databaseUrl: string; actors: Actor[];
-  fixture: { event: Event; otherEvent: Event; batch: { id: string } };
+  fixture: { event: Event; otherEvent: Event; foreignEvent: Event; batch: { id: string } };
 };
 export const state: State = JSON.parse(fs.readFileSync("supabase/.temp/e2e-state.json", "utf8"));
 if (state.runId !== process.env.TICKET_ENGINE_BROWSER_RUN || state.phase !== "pronto" ||

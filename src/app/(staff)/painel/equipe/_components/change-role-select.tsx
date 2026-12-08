@@ -7,9 +7,10 @@ import { Loader2, ChevronDown } from "lucide-react";
 interface ChangeRoleSelectProps {
   email: string;
   currentRole: string;
+  organizationId: string;
 }
 
-export function ChangeRoleSelect({ email, currentRole }: ChangeRoleSelectProps) {
+export function ChangeRoleSelect({ email, currentRole, organizationId }: ChangeRoleSelectProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
@@ -22,7 +23,7 @@ export function ChangeRoleSelect({ email, currentRole }: ChangeRoleSelectProps) 
       const res = await fetch("/api/painel/equipe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, role: newRole }),
+        body: JSON.stringify({ email, role: newRole, organizationId }),
       });
 
       if (!res.ok) {

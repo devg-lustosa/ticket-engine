@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { apiError, requireActor, uuid, ApiError } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { emptySales, salesForEvents } from "@/services/sales.service";
+import { managedBy } from "@/services/organization.service";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const actor = await requireActor(["ORGANIZER"]);
     const id = uuid((await params).id, "Evento");
-    const event = await prisma.event.findFirst({ where: { id, organizerId: actor.id }, select: {
+    const event = await prisma.event.findFirst({ where: { id, ...managedBy(actor.id) }, select: {
       id: true, title: true, date: true, batches: { select: { id: true, name: true, price: true }, orderBy: { sortOrder: "asc" } },
     } });
     if (!event) throw new ApiError(404, "Evento não encontrado.");

@@ -13,13 +13,14 @@ async function main() {
   await prisma.event.deleteMany({});
 
   console.log("Buscando um organizador...");
-  const organizer = await prisma.user.findFirst({
-    where: { role: "ORGANIZER" },
+  const membership = await prisma.organizationMember.findFirst({
+    where: { role: "ORGANIZER" }, include: { user: true },
   });
 
-  if (!organizer) {
-    throw new Error("Nenhum usuário ORGANIZER encontrado. Por favor, faça login pelo menos uma vez com sua conta de organizador.");
+  if (!membership) {
+    throw new Error("Nenhum organizador vinculado a uma organização. Adicione sua conta a uma organização antes de rodar este script.");
   }
+  const organizer = membership.user;
 
   console.log("Criando evento...");
   const event = await prisma.event.create({
@@ -35,6 +36,7 @@ async function main() {
       doorsOpen: new Date(Date.now() + 1000 * 60 * 60 * 24 * 30 - 1000 * 60 * 60 * 2), // 2h antes
       status: "PUBLISHED",
       organizerId: organizer.id,
+      organizationId: membership.organizationId,
       coverImage: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?q=80&w=1000&auto=format&fit=crop", // Foto genérica bonita de festa
     },
   });

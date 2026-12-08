@@ -129,8 +129,9 @@ const textareaCls =
 
 // ─── Main Component ───────────────────────────────────────────
 
-export function NovoEventoForm({ organizerId }: { organizerId: string }) {
+export function NovoEventoForm({ organizations }: { organizations: { id: string; name: string }[] }) {
   const router = useRouter();
+  const [organizationId, setOrganizationId] = useState(organizations[0]?.id ?? "");
   const [step, setStep] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +210,7 @@ export function NovoEventoForm({ organizerId }: { organizerId: string }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          organizerId,
+          organizationId,
           title: form.title,
           slug: form.slug,
           date: eventDateTimeToIso(form.dateStart),
@@ -324,6 +325,16 @@ export function NovoEventoForm({ organizerId }: { organizerId: string }) {
               <h2 className="text-xl font-bold mb-1">Informações do Evento</h2>
               <p className="text-sm text-muted-fg">Dados principais do seu evento</p>
             </div>
+
+            {organizations.length > 1 && (
+              <Field label="Organização" required hint="O evento, as vendas e a portaria ficam com esta organização.">
+                <select className={inputCls} value={organizationId} onChange={(e) => setOrganizationId(e.target.value)}>
+                  {organizations.map((organization) => (
+                    <option key={organization.id} value={organization.id}>{organization.name}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
 
             <Field label="Nome do Evento" required>
               <input

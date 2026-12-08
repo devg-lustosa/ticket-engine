@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { emptySales, salesForEvents } from "@/services/sales.service";
+import { managedBy } from "@/services/organization.service";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -51,7 +52,8 @@ export default async function StaffDashboardPage({ searchParams }: { searchParam
 
   if (dbUser.role === "STAFF") redirect("/portaria");
   const { cursor } = await searchParams;
-  const owner = dbUser.role === "ORGANIZER" ? { organizerId: dbUser.id } : {};
+  // Somente eventos das organizações em que a pessoa é organizadora.
+  const owner = managedBy(dbUser.id);
   const last = cursor ? await prisma.event.findFirst({ where: { id: cursor, ...owner }, select: { date: true, id: true } }) : null;
   if (cursor && !last) redirect("/painel");
   const fetched = await prisma.event.findMany({

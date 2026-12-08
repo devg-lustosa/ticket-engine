@@ -6,25 +6,29 @@ import { LayoutDashboard, Users, Shield, Plus, MoreVertical } from "lucide-react
 import { AddTeamMemberForm } from "./_components/add-team-member-form";
 import { RemoveTeamMemberButton } from "./_components/remove-team-member-button";
 import { ChangeRoleSelect } from "./_components/change-role-select";
+import { ORGANIZATION_TYPE_LABELS, organizationsOf } from "@/services/organization.service";
 
-export default async function TeamManagementPage() {
+export default async function TeamManagementPage({ searchParams }: { searchParams: Promise<{ org?: string }> }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
 
   const dbUser = await prisma.user.findUnique({ where: { authId: user.id } });
-  if (!dbUser || dbUser.role !== "ORGANIZER") {
-    redirect("/painel");
-  }
+  if (!dbUser) redirect("/painel");
 
-  // Find all STAFF and ORGANIZERs
-  const teamMembers = await prisma.user.findMany({
-    where: {
-      role: { in: ["STAFF", "ORGANIZER"] }
-    },
-    orderBy: { createdAt: "desc" }
-  });
+  // Só aparecem organizações em que a pessoa é organizadora, e só a equipe delas.
+  const organizations = await organizationsOf(dbUser.id, "ORGANIZER");
+  if (!organizations.length) redirect("/painel");
+  const { org } = await searchParams;
+  const organization = org ? organizations.find(item => item.id === org) : organizations[0];
+  if (!organization) redirect("/painel/equipe");
+
+  const teamMembers = (await prisma.organizationMember.findMany({
+    where: { organizationId: organization.id },
+    select: { role: true, user: { select: { id: true, name: true, email: true } } },
+    orderBy: { createdAt: "desc" },
+  })).map(member => ({ ...member.user, role: member.role }));
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -66,6 +70,21 @@ export default async function TeamManagementPage() {
           </Link>
         </div>
 
+        <div className="mb-6">
+          <p className="text-sm text-muted-fg">Organização</p>
+          <h2 className="text-xl font-semibold text-foreground">{organization.name} <span className="text-sm font-normal text-muted-fg">· {ORGANIZATION_TYPE_LABELS[organization.type]}</span></h2>
+          {organizations.length > 1 && (
+            <nav aria-label="Organizações" className="mt-3 flex flex-wrap gap-2">
+              {organizations.map(item => (
+                <Link key={item.id} href={"/painel/equipe?org=" + item.id} aria-current={item.id === organization.id ? "page" : undefined}
+                  className={`nav-control border ${item.id === organization.id ? "border-brand text-brand" : "border-border text-muted-fg"}`}>
+                  {item.name}
+                </Link>
+              ))}
+            </nav>
+          )}
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           
           {/* Formulário (Esquerda) */}
@@ -75,7 +94,7 @@ export default async function TeamManagementPage() {
               <p className="text-sm text-muted-fg mb-6">
                 O usuário já deve ter criado uma conta na plataforma.
               </p>
-              <AddTeamMemberForm />
+              <AddTeamMemberForm organizationId={organization.id} />
             </div>
           </div>
 
@@ -114,11 +133,11 @@ export default async function TeamManagementPage() {
                         {member.role === "ORGANIZER" ? "Organizador" : "Segurança (Portaria)"}
                       </span>
                     ) : (
-                      <ChangeRoleSelect email={member.email} currentRole={member.role} />
+                      <ChangeRoleSelect email={member.email} currentRole={member.role} organizationId={organization.id} />
                     )}
-                    
+
                     {member.id !== dbUser.id && (
-                      <RemoveTeamMemberButton userId={member.id} />
+                      <RemoveTeamMemberButton userId={member.id} organizationId={organization.id} />
                     )}
                   </div>
                 </div>

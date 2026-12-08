@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor, uuid } from "@/lib/api";
 import { generateTicketHash } from "@/lib/ticket/hash";
 import { sendTicketEmail } from "@/services/email.service";
+import { managedBy } from "@/services/organization.service";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
@@ -16,7 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const batchId = uuid(body.batchId, "Lote"), quantity = Number(body.quantity);
     const name = typeof body.name === "string" ? body.name.trim() : "", email = typeof body.email === "string" ? body.email.trim() : "";
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10 || name.length < 3 || name.length > 160 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError(400, "Informe de 1 a 10 cortesias, nome e e-mail válidos.");
-    const event = await prisma.event.findFirst({ where: { id: eventId, organizerId: actor.id } });
+    const event = await prisma.event.findFirst({ where: { id: eventId, ...managedBy(actor.id) } });
     if (!event) throw new ApiError(404, "Evento não encontrado.");
     const tickets = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM batches WHERE id = ${batchId} FOR UPDATE`;

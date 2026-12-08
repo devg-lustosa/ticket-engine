@@ -4,16 +4,16 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
 
-export function RemoveTeamMemberButton({ userId }: { userId: string }) {
+export function RemoveTeamMemberButton({ userId, organizationId }: { userId: string; organizationId: string }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   const handleRemove = async () => {
-    if (!confirm("Tem certeza que deseja remover este membro da equipe? Ele voltará a ser um comprador comum.")) return;
-    
+    if (!confirm("Tem certeza que deseja remover este membro da equipe desta organização?")) return;
+
     setLoading(true);
     try {
-      const res = await fetch(`/api/painel/equipe?userId=${userId}`, {
+      const res = await fetch(`/api/painel/equipe?userId=${userId}&organizationId=${organizationId}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error("Erro ao remover membro");

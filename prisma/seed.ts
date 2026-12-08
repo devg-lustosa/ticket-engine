@@ -11,9 +11,10 @@ async function main() {
   await prisma.ticket.deleteMany()
   await prisma.batch.deleteMany()
   await prisma.event.deleteMany()
+  await prisma.organization.deleteMany()
   await prisma.user.deleteMany()
 
-  // 1. Cria Organizador
+  // 1. Cria Organizador e a organização dele
   const organizer = await prisma.user.create({
     data: {
       authId: 'admin-seed-id', // ID fake
@@ -22,7 +23,10 @@ async function main() {
       role: 'ORGANIZER',
     }
   })
-  console.log(`✅ Organizador criado: ${organizer.email}`)
+  const organization = await prisma.organization.create({
+    data: { name: 'Club Vibe', type: 'HOUSE', members: { create: { userId: organizer.id, role: 'ORGANIZER' } } },
+  })
+  console.log(`✅ Organizador criado: ${organizer.email} (${organization.name})`)
 
   // 2. Cria Evento
   const event = await prisma.event.create({
@@ -35,6 +39,7 @@ async function main() {
       slug: 'projeto-x',
       coverImage: '/capa.png',
       organizerId: organizer.id,
+      organizationId: organization.id,
     },
   })
 

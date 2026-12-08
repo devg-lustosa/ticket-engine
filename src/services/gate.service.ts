@@ -1,10 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { ApiError, type Actor } from "@/lib/api";
+import { gateBy } from "@/services/organization.service";
 
+/** Organizadores e porteiros só operam a portaria dos eventos da própria organização. */
 export async function gateEvent(actor: Actor, eventId: string) {
   const event = await prisma.event.findFirst({ where: {
-    id: eventId, status: "PUBLISHED",
-    ...(actor.role === "ORGANIZER" ? { organizerId: actor.id } : {}),
+    id: eventId, status: "PUBLISHED", ...gateBy(actor.id),
   }, select: { id: true, title: true, date: true } });
   if (!event) throw new ApiError(404, "Evento não disponível para esta portaria.", "EVENT_NOT_AVAILABLE");
   return event;
@@ -15,7 +16,8 @@ export async function performCheckin(actor: Actor, eventId: string, qrHash: stri
   const short = qrHash.length === 8;
   const tickets = await prisma.ticket.findMany({ where: {
     ...(short ? { id: { startsWith: qrHash.toLowerCase() } } : { qrHash }),
-    ...(actor.role === "ORGANIZER" ? { batch: { event: { organizerId: actor.id } } } : {}),
+    // Ingressos de outra organização nem aparecem: a resposta não revela o evento deles.
+    batch: { event: gateBy(actor.id) },
   }, take: 2, select: {
     id: true, status: true, usedAt: true, participantName: true,
     batch: { select: { name: true, eventId: true, event: { select: { title: true } } } },

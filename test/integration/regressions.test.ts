@@ -22,6 +22,8 @@ import { generateTicketHash } from "@/lib/ticket/hash";
 import { salesForEvents } from "@/services/sales.service";
 import { getPublishedEvents } from "@/services/event.service";
 import { POST as addTeamMember, DELETE as removeTeamMember } from "@/app/api/painel/equipe/route";
+import { POST as createCoupon } from "@/app/api/painel/eventos/[id]/cupons/route";
+import { GET as gateEvents } from "@/app/api/portaria/events/route";
 
 const gateway = vi.hoisted(() => ({ refundCharge: vi.fn(), cancelCharge: vi.fn(), getCharge: vi.fn(), createOrFindCustomer: vi.fn(), createPixCharge: vi.fn(), createCreditCardCharge: vi.fn(), getPixQrCode: vi.fn() }));
 const email = vi.hoisted(() => ({ sendTicketEmail: vi.fn() }));
@@ -36,7 +38,9 @@ const now = new Date("2026-11-11T12:00:00.000Z");
 
 async function fixture(quantity = 3, total = 150, role: "BUYER" | "ORGANIZER" | "STAFF" = "ORGANIZER") {
   const user = await prisma.user.create({ data: { authId: "auth-current", email: "current@example.test", name: "Operador", cpf: "52998224725", role } });
-  const event = await prisma.event.create({ data: { slug: "evento-teste", title: "Evento de Teste", venue: "Local", date: new Date("2026-12-11T12:00:00Z"), status: "PUBLISHED", organizerId: user.id } });
+  const organization = await prisma.organization.create({ data: { name: "Casa de Teste", type: "HOUSE",
+    ...(role === "BUYER" ? {} : { members: { create: { userId: user.id, role } } }) } });
+  const event = await prisma.event.create({ data: { slug: "evento-teste", title: "Evento de Teste", venue: "Local", date: new Date("2026-12-11T12:00:00Z"), status: "PUBLISHED", organizerId: user.id, organizationId: organization.id } });
   const batch = await prisma.batch.create({ data: { eventId: event.id, name: "Pista", price: 50, totalQty: 100, soldQty: quantity } });
   const payment = await prisma.payment.create({ data: {
     amount: total, method: "PIX", status: "PAID", gatewayId: "pay_test", paidAt: now,
@@ -45,12 +49,20 @@ async function fixture(quantity = 3, total = 150, role: "BUYER" | "ORGANIZER" | 
       qrHash: "qr-fixture-" + index, status: "ACTIVE" as const, unitPrice: 50, paidAmount: total / quantity, createdAt: now,
     })) },
   }, include: { tickets: true } });
-  return { user, event, batch, payment, ticket: payment.tickets[0] };
+  return { user, organization, event, batch, payment, ticket: payment.tickets[0] };
+}
+
+/** Outra organização, com o próprio organizador, para provar o isolamento entre clientes. */
+async function otherOrganization(index = 90) {
+  const owner = await buyer(index);
+  await prisma.user.update({ where: { id: owner.id }, data: { role: "ORGANIZER" } });
+  const organization = await prisma.organization.create({ data: { name: "Atlética Vizinha", type: "ATHLETIC", members: { create: { userId: owner.id, role: "ORGANIZER" } } } });
+  return { owner, organization };
 }
 
 beforeEach(async () => {
   if (new URL(process.env.DATABASE_URL!).pathname !== "/ticket_engine_test") throw new Error("Banco descartável obrigatório.");
-  await prisma.$executeRaw`TRUNCATE TABLE refunds, tickets, payments, coupons, batches, events, users CASCADE`;
+  await prisma.$executeRaw`TRUNCATE TABLE refunds, tickets, payments, coupons, batches, events, organization_members, organizations, users CASCADE`;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
   vi.stubEnv("ENABLE_CREDIT_CARD", "true");
@@ -236,22 +248,23 @@ describe("autorização e limites de confiança", () => {
 
   it("deveBaixarSomenteIngressosDoEventoSelecionado", async () => {
     const data = await fixture(1, 50, "STAFF");
-    const other = await prisma.event.create({ data: { slug: "outro", title: "Outro", venue: "Local", date: data.event.date, organizerId: data.user.id, status: "PUBLISHED" } });
+    const other = await prisma.event.create({ data: { slug: "outro", title: "Outro", venue: "Local", date: data.event.date, organizerId: data.user.id, organizationId: data.organization.id, status: "PUBLISHED" } });
     const response = await sync(new NextRequest("http://localhost/api/portaria/sync?eventId=" + other.id));
     expect((await response.json()).tickets).toEqual([]);
   });
 
   it("deveRecusarOrganizadorNaPortariaDeOutroOrganizador", async () => {
     const data = await fixture(1, 50);
-    const otherOwner = await buyer(1);
-    await prisma.event.update({ where: { id: data.event.id }, data: { organizerId: otherOwner.id } });
+    const { organization } = await otherOrganization();
+    await prisma.event.update({ where: { id: data.event.id }, data: { organizationId: organization.id } });
     expect((await sync(new NextRequest("http://localhost/api/portaria/sync?eventId=" + data.event.id))).status).toBe(404);
   });
 
   it.each([["PATCH", editEvent], ["PUT", updateEvent], ["DELETE", removeEvent]] as const)("deveImpedir%sDeEventoDeOutroOrganizador", async (method, handler) => {
     const data = await fixture(1, 50);
-    const other = await buyer(1);
-    await prisma.event.update({ where: { id: data.event.id }, data: { organizerId: other.id } });
+    const { organization } = await otherOrganization();
+    // O criador continua sendo o usuário atual; o que vale é a organização dona do evento.
+    await prisma.event.update({ where: { id: data.event.id }, data: { organizationId: organization.id } });
     const response = await handler(new NextRequest("http://localhost/api/painel/eventos/" + data.event.id, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "CANCELLED" }) }), { params: Promise.resolve({ id: data.event.id }) });
     expect(response.status).toBe(404);
     expect((await prisma.event.findUniqueOrThrow({ where: { id: data.event.id } })).status).toBe("PUBLISHED");
@@ -259,7 +272,7 @@ describe("autorização e limites de confiança", () => {
 
   it("deveImpedirExclusaoDeCupomQueNaoPertenceAoEventoDaUrl", async () => {
     const data = await fixture(1, 50);
-    const other = await prisma.event.create({ data: { slug: "outro", title: "Outro", venue: "Local", date: data.event.date, organizerId: data.user.id } });
+    const other = await prisma.event.create({ data: { slug: "outro", title: "Outro", venue: "Local", date: data.event.date, organizerId: data.user.id, organizationId: data.organization.id } });
     const coupon = await prisma.coupon.create({ data: { eventId: other.id, code: "OUTRO", discountValue: 10 } });
     const response = await deleteCoupon(new NextRequest("http://localhost/api/painel/eventos/" + data.event.id + "/cupons/" + coupon.id), { params: Promise.resolve({ id: data.event.id, couponId: coupon.id }) });
     expect(response.status).toBe(404);
@@ -317,7 +330,7 @@ describe("regressões dos tickets", () => {
 
   it("deveRecusarIngressoDeOutroEventoSemConsumirEntrada", async () => {
     const data = await fixture(1, 50, "STAFF");
-    const other = await prisma.event.create({ data: { slug: "outro", title: "Outro Evento", venue: "Local", date: data.event.date, status: "PUBLISHED", organizerId: data.user.id } });
+    const other = await prisma.event.create({ data: { slug: "outro", title: "Outro Evento", venue: "Local", date: data.event.date, status: "PUBLISHED", organizerId: data.user.id, organizationId: data.organization.id } });
     const response = await checkin(new NextRequest("http://localhost/api/checkin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qrHash: data.ticket.qrHash, eventId: other.id }) }));
     expect(response.status).toBe(409);
     expect((await response.json()).error).toBe("Ingresso inválido para este evento (Válido para: Evento de Teste)");
@@ -451,9 +464,9 @@ it('deveRenderizarCatalogoComPrecoDisponivelAposSerializacaoDoCache', async () =
 it('deveListarSomenteEventosPublicadosFuturosNoCatalogo', async () => {
   const data = await fixture(0, 0);
   await prisma.event.createMany({ data: [
-    { slug: 'passado', title: 'Evento passado', venue: 'Local', date: new Date('2026-11-10T12:00:00Z'), status: 'PUBLISHED', organizerId: data.user.id },
-    { slug: 'rascunho', title: 'Rascunho futuro', venue: 'Local', date: new Date('2026-12-12T12:00:00Z'), status: 'DRAFT', organizerId: data.user.id },
-    { slug: 'cancelado', title: 'Evento cancelado', venue: 'Local', date: new Date('2026-12-12T12:00:00Z'), status: 'CANCELLED', organizerId: data.user.id },
+    { slug: 'passado', title: 'Evento passado', venue: 'Local', date: new Date('2026-11-10T12:00:00Z'), status: 'PUBLISHED', organizerId: data.user.id, organizationId: data.organization.id },
+    { slug: 'rascunho', title: 'Rascunho futuro', venue: 'Local', date: new Date('2026-12-12T12:00:00Z'), status: 'DRAFT', organizerId: data.user.id, organizationId: data.organization.id },
+    { slug: 'cancelado', title: 'Evento cancelado', venue: 'Local', date: new Date('2026-12-12T12:00:00Z'), status: 'CANCELLED', organizerId: data.user.id, organizationId: data.organization.id },
   ] });
 
   expect((await getPublishedEvents()).map(event => event.id)).toEqual([data.event.id]);
@@ -464,9 +477,10 @@ describe('fronteira da gestão de equipe', () => {
     { method: 'POST', handler: addTeamMember, initial: 'BUYER', expected: 'STAFF' },
     { method: 'DELETE', handler: removeTeamMember, initial: 'STAFF', expected: 'BUYER' },
   ] as const)('devePermitirGestaoDeEquipeComOrigemValida_$method', async ({ method, handler, initial, expected }) => {
-    await fixture(0, 0);
+    const { organization } = await fixture(0, 0);
     const target = await buyer(1);
     await prisma.user.update({ where: { id: target.id }, data: { role: initial } });
+    if (initial === 'STAFF') await prisma.organizationMember.create({ data: { organizationId: organization.id, userId: target.id, role: 'STAFF' } });
     const request = new NextRequest('http://localhost/api/painel/equipe?userId=' + target.id, {
       method, headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: target.email, role: 'STAFF' }),
@@ -474,15 +488,17 @@ describe('fronteira da gestão de equipe', () => {
 
     expect((await handler(request)).status).toBe(200);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).role).toBe(expected);
+    expect(await prisma.organizationMember.count({ where: { organizationId: organization.id, userId: target.id } })).toBe(method === 'POST' ? 1 : 0);
   });
 
   it.each([
     { method: 'POST', handler: addTeamMember },
     { method: 'DELETE', handler: removeTeamMember },
   ] as const)('deveRecusarOrigemExternaSemAlterarEquipe_$method', async ({ method, handler }) => {
-    await fixture(0, 0);
+    const { organization } = await fixture(0, 0);
     const target = await buyer(1);
     await prisma.user.update({ where: { id: target.id }, data: { role: 'STAFF' } });
+    await prisma.organizationMember.create({ data: { organizationId: organization.id, userId: target.id, role: 'STAFF' } });
     const request = new NextRequest('http://app.example.test/api/painel/equipe?userId=' + target.id, {
       method, headers: { Origin: 'http://outro.example.test', 'Sec-Fetch-Site': 'same-site', 'Content-Type': 'text/plain' },
       body: JSON.stringify({ email: target.email, role: 'ORGANIZER' }),
@@ -504,26 +520,93 @@ describe('fronteira da gestão de equipe', () => {
   });
 
   it('deveRevalidarCargoRevogadoAntesDeAlterarOutroUsuario', async () => {
-    const { user } = await fixture(0, 0);
+    const { user, organization } = await fixture(0, 0);
     const target = await buyer(1);
-    await prisma.user.update({ where: { id: user.id }, data: { role: 'BUYER' } });
-    const { changeTeamRole } = await import('@/services/team.service');
+    await prisma.organizationMember.delete({ where: { organizationId_userId: { organizationId: organization.id, userId: user.id } } });
+    const { setTeamRole } = await import('@/services/team.service');
 
-    await expect(changeTeamRole(user.id, target.id, 'STAFF')).rejects.toMatchObject({ status: 403 });
+    await expect(setTeamRole(user.id, organization.id, target.id, 'STAFF')).rejects.toMatchObject({ status: 403 });
     expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).role).toBe('BUYER');
+    expect(await prisma.organizationMember.count({ where: { userId: target.id } })).toBe(0);
   });
 
   it('deveManterOrganizadorQuandoDuasRemocoesDisputamOsMesmosUsuarios', async () => {
-    const { user } = await fixture(0, 0);
+    const { user, organization } = await fixture(0, 0);
     const other = await buyer(1);
     await prisma.user.update({ where: { id: other.id }, data: { role: 'ORGANIZER' } });
-    const { changeTeamRole } = await import('@/services/team.service');
+    await prisma.organizationMember.create({ data: { organizationId: organization.id, userId: other.id, role: 'ORGANIZER' } });
+    const { removeTeamMember: remove } = await import('@/services/team.service');
 
     await Promise.allSettled([
-      changeTeamRole(user.id, other.id, 'BUYER'),
-      changeTeamRole(other.id, user.id, 'BUYER'),
+      remove(user.id, organization.id, other.id),
+      remove(other.id, organization.id, user.id),
     ]);
 
+    expect(await prisma.organizationMember.count({ where: { organizationId: organization.id, role: 'ORGANIZER' } })).toBe(1);
     expect(await prisma.user.count({ where: { role: 'ORGANIZER' } })).toBe(1);
+  });
+});
+
+describe('isolamento entre organizações', () => {
+  function teamRequest(method: 'POST' | 'DELETE', query: string, body?: object) {
+    return new NextRequest('http://localhost/api/painel/equipe' + query, {
+      method, headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  it('deveRecusarAlteracaoDeEquipeDeOutraOrganizacao', async () => {
+    await fixture(0, 0);
+    const { owner, organization } = await otherOrganization();
+    const staff = await buyer(2);
+    await prisma.organizationMember.create({ data: { organizationId: organization.id, userId: staff.id, role: 'STAFF' } });
+
+    expect((await addTeamMember(teamRequest('POST', '', { email: staff.email, role: 'ORGANIZER', organizationId: organization.id }))).status).toBe(403);
+    expect((await removeTeamMember(teamRequest('DELETE', `?userId=${staff.id}&organizationId=${organization.id}`))).status).toBe(403);
+    expect((await removeTeamMember(teamRequest('DELETE', `?userId=${owner.id}`))).status).toBe(404);
+    expect(await prisma.organizationMember.findMany({ where: { organizationId: organization.id }, orderBy: { role: 'asc' }, select: { userId: true, role: true } }))
+      .toEqual([{ userId: owner.id, role: 'ORGANIZER' }, { userId: staff.id, role: 'STAFF' }]);
+  });
+
+  it('deveAdicionarNaPropriaOrganizacaoSemMudarCargoNaOutra', async () => {
+    const { organization } = await fixture(0, 0);
+    const { owner, organization: other } = await otherOrganization();
+
+    expect((await addTeamMember(teamRequest('POST', '', { email: owner.email, role: 'STAFF' }))).status).toBe(200);
+    expect(await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: organization.id, userId: owner.id } } })).toMatchObject({ role: 'STAFF' });
+    expect(await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: other.id, userId: owner.id } } })).toMatchObject({ role: 'ORGANIZER' });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).role).toBe('ORGANIZER');
+  });
+
+  it('deveEsconderEventosDeOutraOrganizacaoNoPainel', async () => {
+    const data = await fixture(1, 50);
+    const { organization } = await otherOrganization();
+    await prisma.event.update({ where: { id: data.event.id }, data: { organizationId: organization.id } });
+    const params = { params: Promise.resolve({ id: data.event.id }) };
+    const post = (path: string, body: object) => new NextRequest('http://localhost/api/painel/eventos/' + data.event.id + path, {
+      method: 'POST', headers: { Origin: 'http://localhost', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+
+    expect((await bordero(new NextRequest('http://localhost/api/painel/eventos/' + data.event.id + '/bordero'), params)).status).toBe(404);
+    expect((await courtesy(post('/cortesias', { batchId: data.batch.id, quantity: 1, name: 'Convidado', email: 'convidado@example.test' }), params)).status).toBe(404);
+    expect((await createCoupon(post('/cupons', { code: 'INVASOR', discountType: 'PERCENTAGE', discountValue: 50 }), params)).status).toBe(404);
+    expect(await prisma.coupon.count()).toBe(0);
+    expect((await prisma.batch.findUniqueOrThrow({ where: { id: data.batch.id } })).soldQty).toBe(1);
+  });
+
+  it('devePermitirPorteiroSomenteNosEventosDaPropriaOrganizacao', async () => {
+    const data = await fixture(1, 50, 'STAFF');
+    const { owner, organization } = await otherOrganization();
+    const foreign = await prisma.event.create({ data: { slug: 'vizinha', title: 'Festa da Vizinha', venue: 'Local', date: data.event.date, status: 'PUBLISHED', organizerId: owner.id, organizationId: organization.id } });
+    const foreignBatch = await prisma.batch.create({ data: { eventId: foreign.id, name: 'Pista', price: 50, totalQty: 10, soldQty: 1 } });
+    const foreignTicket = await prisma.ticket.create({ data: { batchId: foreignBatch.id, userId: owner.id, participantName: 'Visitante', participantCpf: '52998224725', qrHash: 'qr-vizinha', status: 'ACTIVE' } });
+    const scan = (qrHash: string, eventId: string) => checkin(new NextRequest('http://localhost/api/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qrHash, eventId }) }));
+
+    const listed = await (await gateEvents()).json();
+    expect(listed.events.map((event: { id: string }) => event.id)).toEqual([data.event.id]);
+    expect((await scan(foreignTicket.qrHash, foreign.id)).status).toBe(404);
+    expect((await scan(foreignTicket.qrHash, data.event.id)).status).toBe(404);
+    expect((await sync(new NextRequest('http://localhost/api/portaria/sync?eventId=' + foreign.id))).status).toBe(404);
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: foreignTicket.id } })).status).toBe('ACTIVE');
+    expect((await scan(data.ticket.qrHash, data.event.id)).status).toBe(200);
   });
 });

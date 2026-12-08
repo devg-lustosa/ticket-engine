@@ -1,43 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
-import { apiError, assertSameOrigin, jsonBody, uuid } from "@/lib/api";
-import { changeTeamRole } from "@/services/team.service";
+import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor, uuid } from "@/lib/api";
+import { managedOrganization } from "@/services/organization.service";
+import { removeTeamMember, setTeamRole } from "@/services/team.service";
+
+/** Sem organização informada, usa a primeira que o organizador administra. */
+async function organizationFor(actorId: string, requested: unknown) {
+  if (requested != null && requested !== "") return uuid(requested, "Organização");
+  return (await managedOrganization(actorId)).current.id;
+}
 
 export async function POST(request: NextRequest) {
   try {
     assertSameOrigin(request);
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
-    }
-
-    const dbUser = await prisma.user.findUnique({ where: { authId: user.id } });
-    if (!dbUser || dbUser.role !== "ORGANIZER") {
-      return NextResponse.json({ error: "Acesso negado" }, { status: 403 });
-    }
-
-    const { email: rawEmail, role } = await jsonBody(request);
+    const actor = await requireActor(["ORGANIZER"]);
+    const { email: rawEmail, role, organizationId } = await jsonBody(request);
     const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
-
-    if (!email || email.length > 254 || (role !== "STAFF" && role !== "ORGANIZER")) {
-      return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
-    }
-
-    const targetUser = await prisma.user.findUnique({ where: { email } });
-
-    if (!targetUser) {
-      return NextResponse.json({ error: "Usuário não encontrado. Peça para ele criar uma conta na plataforma primeiro." }, { status: 404 });
-    }
-
-    if (targetUser.role === role) {
-      return NextResponse.json({ error: "O usuário já possui este cargo." }, { status: 400 });
-    }
-
-    await changeTeamRole(dbUser.id, targetUser.id, role);
-
+    if (!email || email.length > 254 || (role !== "STAFF" && role !== "ORGANIZER")) throw new ApiError(400, "Dados inválidos.");
+    const organization = await organizationFor(actor.id, organizationId);
+    const target = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (!target) throw new ApiError(404, "Usuário não encontrado. Peça para a pessoa criar uma conta na plataforma primeiro.");
+    await setTeamRole(actor.id, organization, target.id, role);
     return NextResponse.json({ success: true });
   } catch (error) { return apiError(error); }
 }
@@ -45,27 +28,10 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     assertSameOrigin(request);
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
-    }
-
-    const dbUser = await prisma.user.findUnique({ where: { authId: user.id } });
-    if (!dbUser || dbUser.role !== "ORGANIZER") {
-      return NextResponse.json({ error: "Acesso negado" }, { status: 403 });
-    }
-
+    const actor = await requireActor(["ORGANIZER"]);
     const { searchParams } = new URL(request.url);
-    const targetUserId = uuid(searchParams.get("userId"), "Usuário");
-
-    if (targetUserId === dbUser.id) {
-      return NextResponse.json({ error: "Você não pode remover a si mesmo." }, { status: 400 });
-    }
-
-    await changeTeamRole(dbUser.id, targetUserId, "BUYER");
-
+    const target = uuid(searchParams.get("userId"), "Usuário");
+    await removeTeamMember(actor.id, await organizationFor(actor.id, searchParams.get("organizationId")), target);
     return NextResponse.json({ success: true });
   } catch (error) { return apiError(error); }
 }

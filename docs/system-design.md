@@ -41,6 +41,8 @@ Não há microsserviços, broker ou Redis. O navegador não recebe Prisma, senha
 | Pix vencido/cancelado | [pix-expiration.service.ts](../src/services/pix-expiration.service.ts) | Webhook |
 | Estorno e reconciliação | [refund.service.ts](../src/services/refund.service.ts) | API de reembolso e webhook |
 | Faturamento agregado | [sales.service.ts](../src/services/sales.service.ts) | Painel e borderô; PDF usa a resposta do borderô |
+| Escopo por organização e resumo do papel | [organization.service.ts](../src/services/organization.service.ts) | Painel, eventos, cupons, cortesias, borderô, portaria |
+| Equipe da organização | [team.service.ts](../src/services/team.service.ts) | `/api/painel/equipe` |
 | Autorização e transição de entrada | [gate.service.ts](../src/services/gate.service.ts) | Check-in e sincronização |
 | Centavos e rateio | [money.ts](../src/lib/money.ts) | Checkout, estorno e vendas |
 
@@ -50,7 +52,10 @@ Os serviços são extrações dos fluxos críticos, não uma regra universal de 
 
 ```mermaid
 erDiagram
-  USER ||--o{ EVENT : organiza
+  ORGANIZATION ||--o{ ORGANIZATION_MEMBER : equipe
+  USER ||--o{ ORGANIZATION_MEMBER : participa
+  ORGANIZATION ||--o{ EVENT : possui
+  USER ||--o{ EVENT : cria
   EVENT ||--o{ BATCH : possui
   EVENT ||--o{ COUPON : oferece
   USER ||--o{ TICKET : compra
@@ -60,6 +65,8 @@ erDiagram
   PAYMENT ||--o{ REFUND : registra
   TICKET ||--o| REFUND : estorna
 ```
+
+`Organization` é o cliente da plataforma: casa (`HOUSE`), atlética (`ATHLETIC`) ou produtor (`PRODUCER`). Cada evento tem `organizationId` obrigatório; `organizerId` só registra quem criou. `OrganizationMember` liga um usuário a uma ou mais organizações com papel `ORGANIZER` ou `STAFF` (uma restrição no banco recusa `BUYER`). Os vínculos decidem o acesso: o organizador administra eventos, cupons, cortesias, borderô e equipe das organizações em que é `ORGANIZER`; a portaria só lista, sincroniza e valida eventos das organizações em que a pessoa é membro. `User.role` virou um resumo para menus, recalculado por `syncUserRole` a cada mudança de equipe (organizador > porteiro > comprador). A migração `20261208000100_organizations` cria a "Organização padrão" e coloca nela os eventos e a equipe já existentes; em banco vazio ela não cria nada.
 
 `Payment` com seus ingressos representa o pedido; não há `Order`. `Ticket.userId` é o comprador, enquanto nome e CPF do participante ficam no ingresso. Transferir o participante não troca a conta proprietária. O evento do pagamento é alcançado pelos ingressos e lotes; pedidos novos são limitados a um único evento.
 
@@ -148,8 +155,8 @@ Migrations são aditivas. Banco vazio recebe baseline e expansão por `migrate d
 
 ## Fronteiras e limites
 
-- Role e propriedade são conferidas nas APIs alteradas. Organizador atua nos próprios eventos. `STAFF` opera eventos da casa inteira no modelo atual.
-- Não há entidade de casa/tenant nem associação de equipe por evento. Não vender este isolamento como SaaS multicasas.
+- Eventos e equipe são isolados por organização: um organizador de outra organização recebe 404 nos eventos e 403 na equipe, e o porteiro recebe 404 para eventos e ingressos de outra organização. Mudanças de equipe travam a organização e revalidam quem age, então remoções simultâneas não deixam a organização sem organizador.
+- Ainda não há cadastro de organização pelo site (TE-02), painel do administrador (TE-03) nem papéis finos por evento (TE-23). A carteira Asaas continua no usuário criador do evento até a TE-06. A página pública do evento ainda mostra o nome de quem criou, não o da organização.
 - O QR do e-mail é gerado como PNG no servidor e enviado como anexo inline por CID; não usa um gerador público externo. E-mails são enviados depois do commit, sem outbox ou retentativa durável. A conta do comprador continua sendo a fonte do ingresso.
 - Falhas internas retornam mensagem genérica e não serializam erros Axios com headers e cartão. Isso não substitui política de retenção, monitoramento e revisão dos demais endpoints.
 - Testes com gateway simulado comprovam regras locais. Sandbox, câmera, áudio, leitor de tela e carga em infraestrutura equivalente são validações separadas.

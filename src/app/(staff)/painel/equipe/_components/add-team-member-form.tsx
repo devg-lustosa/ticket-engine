@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus } from "lucide-react";
 
-export function AddTeamMemberForm() {
+export function AddTeamMemberForm({ organizationId }: { organizationId: string }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -21,6 +21,7 @@ export function AddTeamMemberForm() {
     const data = {
       email: formData.get("email"),
       role: formData.get("role"),
+      organizationId,
     };
 
     try {

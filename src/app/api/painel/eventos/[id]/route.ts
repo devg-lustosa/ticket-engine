@@ -4,6 +4,7 @@ import { Prisma, type EventStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor, uuid } from "@/lib/api";
 import { fromCents, toCents } from "@/lib/money";
+import { managedBy } from "@/services/organization.service";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -11,7 +12,7 @@ async function ownedEvent(request: Request, context: Context) {
   assertSameOrigin(request);
   const actor = await requireActor(["ORGANIZER"]);
   const id = uuid((await context.params).id);
-  const event = await prisma.event.findFirst({ where: { id, organizerId: actor.id } });
+  const event = await prisma.event.findFirst({ where: { id, ...managedBy(actor.id) } });
   if (!event) throw new ApiError(404, "Evento não encontrado.");
   return event;
 }
@@ -37,7 +38,7 @@ export async function PATCH(request: Request, context: Context) {
     const event = await ownedEvent(request, context);
     const { status } = await jsonBody(request);
     if (typeof status !== "string" || !["DRAFT", "PUBLISHED", "CANCELLED", "FINISHED"].includes(status)) throw new ApiError(400, "Status inválido.");
-    const updated = await prisma.event.update({ where: { id: event.id, organizerId: event.organizerId }, data: { status: status as EventStatus } });
+    const updated = await prisma.event.update({ where: { id: event.id, organizationId: event.organizationId }, data: { status: status as EventStatus } });
     refresh(updated.slug);
     return NextResponse.json({ event: updated });
   } catch (error) { return failure(error); }
@@ -80,7 +81,7 @@ export async function PUT(request: Request, context: Context) {
     const updated = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM batches WHERE event_id = ${event.id} ORDER BY id FOR UPDATE`;
       const existing = await tx.batch.findMany({ where: { eventId: event.id }, include: { _count: { select: { tickets: true } } } });
-      const result = await tx.event.update({ where: { id: event.id, organizerId: event.organizerId }, data });
+      const result = await tx.event.update({ where: { id: event.id, organizationId: event.organizationId }, data });
       for (const batch of batches) {
         const previous = existing.find(item => item.name.toLowerCase() === batch.name.toLowerCase());
         if (previous && batch.totalQty < previous.soldQty) throw new ApiError(409, "A capacidade não pode ser menor que os ingressos já reservados ou vendidos.");
@@ -101,7 +102,7 @@ export async function PUT(request: Request, context: Context) {
 export async function DELETE(request: Request, context: Context) {
   try {
     const event = await ownedEvent(request, context);
-    await prisma.event.delete({ where: { id: event.id, organizerId: event.organizerId } });
+    await prisma.event.delete({ where: { id: event.id, organizationId: event.organizationId } });
     refresh(event.slug);
     return NextResponse.json({ success: true });
   } catch (error) { return failure(error); }

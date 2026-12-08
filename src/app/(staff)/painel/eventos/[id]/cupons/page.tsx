@@ -7,6 +7,7 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { CreateCouponForm } from "./_components/create-coupon-form";
 import { DeleteCouponButton } from "./_components/delete-coupon-button";
+import { managedBy } from "@/services/organization.service";
 
 export default async function EventCouponsPage({
   params,
@@ -26,8 +27,8 @@ export default async function EventCouponsPage({
     redirect("/painel");
   }
 
-  const event = await prisma.event.findUnique({
-    where: { id },
+  const event = await prisma.event.findFirst({
+    where: { id, ...managedBy(dbUser.id) },
     include: {
       coupons: {
         orderBy: { createdAt: "desc" },
@@ -35,7 +36,7 @@ export default async function EventCouponsPage({
     },
   });
 
-  if (!event || event.organizerId !== dbUser.id) {
+  if (!event) {
     redirect("/painel");
   }
 

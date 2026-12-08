@@ -46,8 +46,11 @@ async function control(path = "/gateway", body) {
   const response = await fetch(state.controlUrl + path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", "x-e2e-control": state.token }, ...(body ? { body: JSON.stringify(body) } : {}) });
   assert.equal(response.status, 200, "Controle do simulador deve responder."); return response.json();
 }
+async function organizationOf(owner) {
+  return (await prisma.organizationMember.findFirstOrThrow({ where: { userId: owner.id, role: "ORGANIZER" } })).organizationId;
+}
 async function fixture(totalQty = 30, owner = organizer) {
-  const event = await prisma.event.create({ data: { slug: "http-" + randomUUID(), title: "Evento HTTP QA", venue: "Local sintético", date: new Date("2030-12-20T23:00:00Z"), status: "PUBLISHED", organizerId: owner.id } });
+  const event = await prisma.event.create({ data: { slug: "http-" + randomUUID(), title: "Evento HTTP QA", venue: "Local sintético", date: new Date("2030-12-20T23:00:00Z"), status: "PUBLISHED", organizerId: owner.id, organizationId: await organizationOf(owner) } });
   cases.push(event.id);
   const batch = await prisma.batch.create({ data: { eventId: event.id, name: "Pista", price: 50, totalQty } });
   return { event, batch };
@@ -229,7 +232,10 @@ test("deveAdicionarERemoverMembroComSessaoEOrigemLegitimas", async () => {
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).role, "STAFF");
     assert.equal((await api(organizer, "/api/painel/equipe?userId=" + buyer.id, "DELETE")).status, 200);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: buyer.id } })).role, "BUYER");
-  } finally { await prisma.user.update({ where: { id: buyer.id }, data: { role: "BUYER" } }); }
+  } finally {
+    await prisma.organizationMember.deleteMany({ where: { userId: buyer.id } });
+    await prisma.user.update({ where: { id: buyer.id }, data: { role: "BUYER" } });
+  }
 });
 
 for (const [method, body, initialRole] of [
@@ -258,12 +264,35 @@ test("deveNegarGestaoDeEquipeACompradorEPortaria", async () => {
 });
 
 test("devePreservarUmOrganizadorEmRemocoesHttpSimultaneas", async () => {
+  // Os dois organizadores dividem temporariamente a mesma organização.
+  const shared = await organizationOf(organizer);
   try {
+    await prisma.organizationMember.create({ data: { organizationId: shared, userId: otherOrganizer.id, role: "ORGANIZER" } });
+    const query = "&organizationId=" + shared;
     const responses = await Promise.all([
-      api(organizer, "/api/painel/equipe?userId=" + otherOrganizer.id, "DELETE"),
-      api(otherOrganizer, "/api/painel/equipe?userId=" + organizer.id, "DELETE"),
+      api(organizer, "/api/painel/equipe?userId=" + otherOrganizer.id + query, "DELETE"),
+      api(otherOrganizer, "/api/painel/equipe?userId=" + organizer.id + query, "DELETE"),
     ]);
     assert.deepEqual(responses.map(response => response.status).sort(), [200, 403]);
-    assert.equal(await prisma.user.count({ where: { id: { in: [organizer.id, otherOrganizer.id] }, role: "ORGANIZER" } }), 1);
-  } finally { await prisma.user.updateMany({ where: { id: { in: [organizer.id, otherOrganizer.id] } }, data: { role: "ORGANIZER" } }); }
+    assert.equal(await prisma.organizationMember.count({ where: { organizationId: shared, role: "ORGANIZER" } }), 1);
+  } finally {
+    await prisma.organizationMember.deleteMany({ where: { organizationId: shared, userId: otherOrganizer.id } });
+    await prisma.organizationMember.upsert({ where: { organizationId_userId: { organizationId: shared, userId: organizer.id } }, create: { organizationId: shared, userId: organizer.id, role: "ORGANIZER" }, update: { role: "ORGANIZER" } });
+    await prisma.user.updateMany({ where: { id: { in: [organizer.id, otherOrganizer.id] } }, data: { role: "ORGANIZER" } });
+  }
+});
+
+test("deveIsolarEquipeEPortariaEntreOrganizacoes", async () => {
+  const own = await fixture(), foreign = await fixture(10, otherOrganizer);
+  const foreignOrganization = await organizationOf(otherOrganizer);
+  const ticket = await activeTicket(foreign.batch);
+  assert.equal((await api(organizer, "/api/painel/equipe?userId=" + otherOrganizer.id + "&organizationId=" + foreignOrganization, "DELETE")).status, 403);
+  assert.equal((await api(organizer, "/api/painel/equipe", "POST", { email: otherOrganizer.email, role: "STAFF", organizationId: foreignOrganization })).status, 403);
+  assert.equal((await api(organizer, "/api/painel/eventos/" + foreign.event.id + "/bordero")).status, 404);
+  const events = await api(staff, "/api/portaria/events");
+  assert.ok(events.data.events.some(event => event.id === own.event.id));
+  assert.ok(!events.data.events.some(event => event.id === foreign.event.id));
+  assert.equal((await api(staff, "/api/checkin", "POST", { eventId: foreign.event.id, qrHash: ticket.qrHash })).status, 404);
+  assert.equal((await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).status, "ACTIVE");
+  assert.equal((await prisma.organizationMember.findUniqueOrThrow({ where: { organizationId_userId: { organizationId: foreignOrganization, userId: otherOrganizer.id } } })).role, "ORGANIZER");
 });

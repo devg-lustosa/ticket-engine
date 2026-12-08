@@ -21,6 +21,13 @@ enum Role {
   STAFF
 }
 
+/// Tipo de cliente da plataforma
+enum OrganizationType {
+  HOUSE    // casa de shows ou balada
+  ATHLETIC // atlética universitária
+  PRODUCER // produtor de eventos
+}
+
 enum DiscountType {
   PERCENTAGE
   FIXED
@@ -85,6 +92,7 @@ model User {
   avatarUrl String?   @map("avatar_url")
   asaasWalletId String? @map("asaas_wallet_id")
   hideFromAttendees Boolean @default(false) @map("hide_from_attendees")
+  /// Resumo dos vínculos para navegação; o acesso a dados usa OrganizationMember.
   role      Role     @default(BUYER)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -92,8 +100,38 @@ model User {
   // Relations
   organizedEvents Event[]   @relation("OrganizerEvents")
   tickets         Ticket[]
+  memberships     OrganizationMember[]
 
   @@map("users")
+}
+
+/// Cliente da plataforma: casa, atlética ou produtor. Isola eventos e equipe.
+model Organization {
+  id        String           @id @default(uuid())
+  name      String
+  type      OrganizationType @default(PRODUCER)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  members OrganizationMember[]
+  events  Event[]
+
+  @@map("organizations")
+}
+
+/// Vínculo de um usuário com uma organização. O papel é ORGANIZER ou STAFF (restrição no banco).
+model OrganizationMember {
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  role           Role
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
 }
 
 /// Evento criado por um Organizador
@@ -110,17 +148,21 @@ model Event {
   doorsOpen   DateTime?   @map("doors_open")
   coverImage  String?     @map("cover_image")
   status      EventStatus @default(DRAFT)
+  /// Quem criou o evento; o acesso é decidido por organizationId.
   organizerId String      @map("organizer_id")
+  organizationId String   @map("organization_id")
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")
 
   // Relations
-  organizer User     @relation("OrganizerEvents", fields: [organizerId], references: [id])
+  organizer    User         @relation("OrganizerEvents", fields: [organizerId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   batches   Batch[]
   coupons   Coupon[]
 
   @@index([slug])
   @@index([organizerId])
+  @@index([organizationId])
   @@map("events")
 }
 

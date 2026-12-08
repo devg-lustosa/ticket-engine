@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ApiError, apiError, assertSameOrigin, requireActor, uuid } from "@/lib/api";
+import { managedBy } from "@/services/organization.service";
 
 type Context = { params: Promise<{ id: string; couponId: string }> };
 async function couponForActor(request: Request, context: Context) {
   assertSameOrigin(request);
   const actor = await requireActor(["ORGANIZER"]);
   const { id, couponId } = await context.params;
-  const coupon = await prisma.coupon.findFirst({ where: { id: uuid(couponId), eventId: uuid(id), event: { organizerId: actor.id } } });
+  const coupon = await prisma.coupon.findFirst({ where: { id: uuid(couponId), eventId: uuid(id), event: managedBy(actor.id) } });
   if (!coupon) throw new ApiError(404, "Cupom não encontrado neste evento.");
   return coupon;
 }

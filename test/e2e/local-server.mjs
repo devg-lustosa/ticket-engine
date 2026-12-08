@@ -93,7 +93,7 @@ const control = http.createServer(async (request, response) => {
         if (!catalogFault) { await prisma.$executeRawUnsafe('ALTER TABLE events RENAME TO events_e2e_unavailable'); catalogFault = true; }
       } else {
         if (catalogFault) { await prisma.$executeRawUnsafe('ALTER TABLE events_e2e_unavailable RENAME TO events'); catalogFault = false; }
-        await prisma.event.updateMany({ where: { id: { in: [fixture.event.id, fixture.otherEvent.id] } }, data: { status: body.mode === "empty" ? "DRAFT" : "PUBLISHED" } });
+        await prisma.event.updateMany({ where: { id: { in: [fixture.event.id, fixture.otherEvent.id, fixture.foreignEvent.id] } }, data: { status: body.mode === "empty" ? "DRAFT" : "PUBLISHED" } });
       }
       response.end(JSON.stringify({ mode: body.mode })); return;
     }
@@ -132,13 +132,17 @@ try {
     const actor = await prisma.user.create({ data: { authId: data.user.id, email, name: ["Comprador QA", "Organizador QA", "Portaria QA", "Outro Organizador QA"][index], nickname: "qa_" + runId + "_" + index, cpf: cpf(index), phone: "11987654321", birthDate: new Date("1990-01-01"), role, hideFromAttendees: true } });
     actors.push({ id: actor.id, authId: actor.authId, email, name: actor.name, role, cpf: actor.cpf });
   }
-  const event = await prisma.event.create({ data: { slug: "e2e-" + runId, title: "Noite QA · Teste local", venue: "Casa de Teste", address: "Rua dos Testes, 100", city: "São Paulo", state: "SP", description: "Evento sintético para validação local.", date: new Date("2030-12-15T23:00:00Z"), status: "PUBLISHED", organizerId: actors[1].id } });
-  const otherEvent = await prisma.event.create({ data: { slug: "e2e-outro-" + runId, title: "Outra Noite QA", venue: "Outro Local", date: event.date, status: "PUBLISHED", organizerId: actors[3].id } });
+  // Organizador e portaria na mesma organização; o outro organizador em uma organização separada.
+  const organization = await prisma.organization.create({ data: { name: "Casa QA", type: "HOUSE", members: { create: [{ userId: actors[1].id, role: "ORGANIZER" }, { userId: actors[2].id, role: "STAFF" }] } } });
+  const otherOrganization = await prisma.organization.create({ data: { name: "Atlética QA", type: "ATHLETIC", members: { create: [{ userId: actors[3].id, role: "ORGANIZER" }] } } });
+  const event = await prisma.event.create({ data: { slug: "e2e-" + runId, title: "Noite QA · Teste local", venue: "Casa de Teste", address: "Rua dos Testes, 100", city: "São Paulo", state: "SP", description: "Evento sintético para validação local.", date: new Date("2030-12-15T23:00:00Z"), status: "PUBLISHED", organizerId: actors[1].id, organizationId: organization.id } });
+  const otherEvent = await prisma.event.create({ data: { slug: "e2e-outro-" + runId, title: "Outra Noite QA", venue: "Outro Local", date: event.date, status: "PUBLISHED", organizerId: actors[1].id, organizationId: organization.id } });
+  const foreignEvent = await prisma.event.create({ data: { slug: "e2e-vizinha-" + runId, title: "Festa da Atlética QA", venue: "Ginásio", date: event.date, status: "PUBLISHED", organizerId: actors[3].id, organizationId: otherOrganization.id } });
   const batch = await prisma.batch.create({ data: { eventId: event.id, name: "Pista", price: 50, totalQty: 100 } });
   const otherBatch = await prisma.batch.create({ data: { eventId: otherEvent.id, name: "Outro lote", price: 50, totalQty: 10 } });
   await prisma.coupon.create({ data: { eventId: event.id, code: "QA20", discountType: "PERCENTAGE", discountValue: 20, maxUses: 20 } });
   await prisma.coupon.create({ data: { eventId: event.id, code: "QAGRATIS", discountType: "PERCENTAGE", discountValue: 100, maxUses: 20 } });
-  fixture = { event, otherEvent, batch, otherBatch };
+  fixture = { event, otherEvent, foreignEvent, batch, otherBatch };
   phase = "compilando"; writeState();
   await new Promise((resolve, reject) => { const build = spawn(process.execPath, ["node_modules/next/dist/bin/next", "build"], { env: runtimeEnv, stdio: ["ignore", log, log] }); build.once("exit", code => code === 0 ? resolve() : reject(new Error("Build E2E falhou; consulte e2e-app.log."))); });
   phase = "iniciando";

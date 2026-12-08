@@ -1,26 +1,19 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
+import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor } from "@/lib/api";
+import { managedOrganization } from "@/services/organization.service";
 
 export async function POST(request: Request) {
   try {
     // ── Auth ──────────────────────────────────────────────
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
-    }
-
-    const dbUser = await prisma.user.findUnique({ where: { authId: user.id } });
-    if (!dbUser || dbUser.role !== "ORGANIZER") {
-      return NextResponse.json({ error: "Sem permissão" }, { status: 403 });
-    }
+    assertSameOrigin(request);
+    const dbUser = await requireActor(["ORGANIZER"]);
 
     // ── Body ──────────────────────────────────────────────
-    const body = await request.json();
+    // A capa pode vir em base64, como no editor.
+    const body = await jsonBody(request, 8 * 1024 * 1024);
+    // O evento nasce na organização escolhida; só vale uma em que o usuário é organizador.
+    const organization = (await managedOrganization(dbUser.id, typeof body.organizationId === "string" ? body.organizationId : null)).current;
     const {
       title,
       slug,
@@ -33,7 +26,7 @@ export async function POST(request: Request) {
       coverImage,
       description,
       batches = [],
-    } = body;
+    } = body as Record<string, any>;
 
     // ── Validate ──────────────────────────────────────────
     if (!title || !slug || !date || !venue) {
@@ -68,6 +61,7 @@ export async function POST(request: Request) {
           description: description?.trim() || null,
           status: "DRAFT",
           organizerId: dbUser.id,
+          organizationId: organization.id,
         },
       });
 
@@ -104,7 +98,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ event }, { status: 201 });
   } catch (err) {
-    console.error("[POST /api/painel/eventos]", err);
+    if (err instanceof ApiError) return apiError(err);
+    console.error("[POST /api/painel/eventos]", err instanceof Error ? err.name : "UnknownError");
     return NextResponse.json(
       { error: "Erro interno do servidor" },
       { status: 500 }

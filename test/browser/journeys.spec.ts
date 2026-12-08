@@ -105,6 +105,9 @@ test("deve limpar o formulário e atualizar a equipe após adicionar um membro",
     await expect(page.getByText("Membro adicionado com sucesso!")).toBeVisible();
     await expect(email).toHaveValue("");
     await expect(page.getByRole("heading", { name: state.actors[0].name, exact: true })).toBeVisible();
+    // A equipe é só desta organização: o organizador da outra não aparece.
+    await expect(page.getByRole("heading", { name: state.actors[2].name, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: state.actors[3].name, exact: true })).toHaveCount(0);
     await expect(page.locator("form").filter({ has: email }).getByRole("alert")).toHaveCount(0);
     const screenshot = testInfo.outputPath("equipe-depois.png");
     await page.screenshot({ path: screenshot, fullPage: true });
@@ -147,6 +150,8 @@ test("deve selecionar o evento antes de validar e recusar QR de outra festa", as
   await login(page, 2, "/portaria");
   await expect(page.getByRole("button", { name: "Iniciar câmera" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Validar", exact: true })).toBeDisabled();
+  // Evento de outra organização não aparece para esta portaria.
+  await expect(page.getByRole("combobox").locator(`option[value="${state.fixture.foreignEvent.id}"]`)).toHaveCount(0);
   await page.getByRole("combobox").selectOption(state.fixture.otherEvent.id);
   await page.getByLabel("QR ou código do ingresso").fill(ticket.qrHash);
   await page.getByRole("button", { name: "Validar", exact: true }).click();
