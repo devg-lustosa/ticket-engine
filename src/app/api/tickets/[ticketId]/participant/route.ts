@@ -4,9 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor, uuid } from "@/lib/api";
 import { isValidCPF } from "@/lib/cpf";
 import { generateTicketHash } from "@/lib/ticket/hash";
-import { sendTicketEmail } from "@/services/email.service";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { deliverNow, enqueueTicketEmails } from "@/services/email-delivery.service";
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ ticketId: string }> }) {
   try {
@@ -24,10 +22,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ti
     if (ticket.isParticipantEdited) throw new ApiError(409, "Este ingresso já foi transferido uma vez.");
     if (ticket.batch.event.date.getTime() - Date.now() < 24 * 60 * 60 * 1000) throw new ApiError(403, "A transferência só é permitida até 24 horas antes do evento.");
     const qrHash = generateTicketHash(ticket.id + "-transfer-" + randomUUID(), ticket.batch.eventId, actor.id);
-    const updated = await prisma.ticket.updateMany({ where: { id: ticket.id, userId: actor.id, status: "ACTIVE", isParticipantEdited: false }, data: { participantName, participantCpf, qrHash, isParticipantEdited: true } });
-    if (!updated.count) throw new ApiError(409, "O ingresso foi utilizado, transferido ou cancelado durante a solicitação.");
-    await sendTicketEmail(participantEmail, { participantName, eventName: ticket.batch.event.title,
-      eventDate: format(ticket.batch.event.date, "dd 'de' MMMM 'de' yyyy 'às' HH:mm", { locale: ptBR }), venue: ticket.batch.event.venue, qrHash });
+    // A troca do QR e o pedido de e-mail para o novo titular são gravados juntos.
+    const deliveries = await prisma.$transaction(async tx => {
+      const updated = await tx.ticket.updateMany({ where: { id: ticket.id, userId: actor.id, status: "ACTIVE", isParticipantEdited: false }, data: { participantName, participantCpf, qrHash, isParticipantEdited: true } });
+      if (!updated.count) throw new ApiError(409, "O ingresso foi utilizado, transferido ou cancelado durante a solicitação.");
+      return enqueueTicketEmails(tx, [{ ticketId: ticket.id, to: participantEmail, qrHash, reason: "TRANSFER" }]);
+    });
+    await deliverNow(deliveries);
     return NextResponse.json({ success: true });
   } catch (error) { return apiError(error); }
 }

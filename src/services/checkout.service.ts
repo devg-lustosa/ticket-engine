@@ -8,7 +8,7 @@ import { creditCardEnabled } from "@/lib/payment-methods";
 import { generateTicketHash } from "@/lib/ticket/hash";
 import { createOrFindCustomer, createPixCharge, createCreditCardCharge, getPixQrCode } from "@/lib/asaas/client";
 import { confirmPayment, releaseFailedCheckout } from "@/services/payment.service";
-import { sendTicketEmail } from "@/services/email.service";
+import { deliverNow } from "@/services/email-delivery.service";
 import { format } from "date-fns";
 
 type Card = { holderName: string; holderCpf: string; number: string; expiryMonth: string; expiryYear: string; ccv: string; installmentCount: number; postalCode: string; address: string; addressNumber: string; phone: string };
@@ -92,9 +92,11 @@ async function reserveCheckout(actor: Actor, input: CheckoutInput, checkoutKey: 
   }, { maxWait: 5000, timeout: 5000 });
 }
 
+/** Envia agora os e-mails que confirmPayment colocou na fila. Falhas ficam para nova tentativa. */
 export async function notifyPaidTickets(tickets: Awaited<ReturnType<typeof confirmPayment>>) {
-  for (const ticket of tickets) await sendTicketEmail(ticket.user.email, { participantName: ticket.participantName, eventName: ticket.batch.event.title,
-    eventDate: format(ticket.batch.event.date, "dd/MM/yyyy HH:mm"), venue: ticket.batch.event.venue, qrHash: ticket.qrHash });
+  if (!tickets.length) return;
+  const pending = await prisma.emailDelivery.findMany({ where: { ticketId: { in: tickets.map(ticket => ticket.id) }, reason: "PURCHASE", status: "PENDING" }, select: { id: true } });
+  await deliverNow(pending.map(item => item.id));
 }
 
 export async function checkout(actor: Actor, input: CheckoutInput, requestKey: string, buyerIp: string | null, now = new Date()) {

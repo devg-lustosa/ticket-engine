@@ -76,6 +76,20 @@ enum RefundStatus {
   UNKNOWN
 }
 
+enum EmailDeliveryStatus {
+  PENDING // aguardando envio ou nova tentativa
+  SENT    // aceito pelo provedor
+  FAILED  // desistiu após as tentativas ou recusa definitiva
+  SKIPPED // ingresso cancelado, usado ou com QR trocado antes do envio
+}
+
+enum EmailReason {
+  PURCHASE
+  COURTESY
+  TRANSFER
+  RESEND
+}
+
 // ─── Models ───────────────────────────────────────────────────────
 
 /// Usuário da plataforma (Comprador, Organizador ou Staff)
@@ -213,6 +227,7 @@ model Ticket {
   user    User     @relation(fields: [userId], references: [id])
   payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   refund Refund?
+  emailDeliveries EmailDelivery[]
 
   @@index([userId])
   @@index([batchId])
@@ -284,6 +299,31 @@ model Coupon {
   @@unique([eventId, code])
   @@index([eventId])
   @@map("coupons")
+}
+
+/// Fila durável de e-mails de ingresso. Criada na mesma transação que libera o ingresso.
+model EmailDelivery {
+  id            String              @id @default(uuid())
+  ticketId      String              @map("ticket_id")
+  to            String              @map("to_address")
+  reason        EmailReason
+  /// QR vigente quando o envio foi pedido; se o ingresso trocar de QR, o envio é descartado.
+  qrHash        String              @map("qr_hash")
+  status        EmailDeliveryStatus @default(PENDING)
+  attempts      Int                 @default(0)
+  nextAttemptAt DateTime            @default(now()) @map("next_attempt_at")
+  lockedUntil   DateTime?           @map("locked_until")
+  lastError     String?             @map("last_error")
+  providerId    String?             @map("provider_id")
+  sentAt        DateTime?           @map("sent_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([ticketId, createdAt])
+  @@map("email_deliveries")
 }
 
 model Refund {

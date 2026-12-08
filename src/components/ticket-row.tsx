@@ -12,6 +12,7 @@ import {
   Edit2,
   X,
   Loader2,
+  Mail,
   Ticket as TicketIcon,
   XCircle,
 } from "lucide-react";
@@ -57,6 +58,22 @@ export function TicketRow({ ticket }: TicketRowProps) {
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const [resend, setResend] = useState<{ state: "idle" | "sending" | "done" | "error"; message: string }>({ state: "idle", message: "" });
+
+  const handleResend = async () => {
+    setResend({ state: "sending", message: "" });
+    try {
+      const res = await fetch(`/api/tickets/${ticket.id}/resend`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Não foi possível reenviar.");
+      setResend({ state: "done", message: data.status === "SENT"
+        ? `Ingresso enviado para ${data.to}. Confira também o spam.`
+        : `O envio para ${data.to} falhou agora e será tentado de novo automaticamente.` });
+    } catch (err) {
+      setResend({ state: "error", message: err instanceof Error ? err.message : "Não foi possível reenviar." });
+    }
+  };
 
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
   const [isRefunding, setIsRefunding] = useState(false);
@@ -259,6 +276,16 @@ export function TicketRow({ ticket }: TicketRowProps) {
                     )}
                     {ticket.status === "ACTIVE" && (
                       <button
+                        onClick={(e) => { e.stopPropagation(); handleResend(); }}
+                        disabled={resend.state === "sending"}
+                        className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-background border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted/80 transition-colors disabled:opacity-50" data-tooltip="Receber o ingresso de novo no e-mail da sua conta"
+                      >
+                        {resend.state === "sending" ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} className="text-brand" />}
+                        Reenviar por e-mail
+                      </button>
+                    )}
+                    {ticket.status === "ACTIVE" && (
+                      <button
                         onClick={(e) => { e.stopPropagation(); setIsRefundModalOpen(true); }}
                         className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-background border border-border px-4 py-2 text-sm font-medium text-error hover:bg-error/10 transition-colors" data-tooltip="Cancelar Ingresso"
                       >
@@ -267,6 +294,9 @@ export function TicketRow({ ticket }: TicketRowProps) {
                       </button>
                     )}
                   </div>
+                  {resend.message && (
+                    <p role={resend.state === "error" ? "alert" : "status"} className={`mt-2 text-xs ${resend.state === "error" ? "text-error" : "text-muted-fg"}`}>{resend.message}</p>
+                  )}
                 </div>
               </div>
             </div>

@@ -162,3 +162,37 @@ test("deve selecionar o evento antes de validar e recusar QR de outra festa", as
   await expect(page.getByRole("status")).toContainText("Participante da Portaria");
   await expectNoHorizontalOverflow(page);
 });
+
+test("deve reenviar o ingresso pelo comprador e pelo organizador e mostrar a situação do e-mail", async ({ page }, testInfo) => {
+  const participant = "Participante do Reenvio " + testInfo.project.name;
+  const purchased = await apiAs(0, "/api/checkout", "POST", {
+    acceptedTerms: true, paymentMethod: "PIX", tickets: [{ batchId: state.fixture.batch.id, participantName: participant, participantCpf: state.actors[0].cpf }],
+  }, { "Idempotency-Key": crypto.randomUUID() });
+  const snapshot = await control("/snapshot");
+  const payment = snapshot.payments.find((item: { id: string }) => item.id === purchased.paymentId);
+  expect((await control("/webhook", { id: payment.gatewayId, event: "PAYMENT_RECEIVED", status: "RECEIVED" })).status).toBe(200);
+  const masked = state.actors[0].email.slice(0, 2) + "***@" + state.actors[0].email.split("@")[1];
+
+  // Sem chave do provedor neste ambiente, o envio fica na fila para nova tentativa.
+  await login(page, 0, "/eventos");
+  await page.goto("/meus-ingressos");
+  await page.getByRole("button", { name: "Ver ingresso de " + participant + " para " + state.fixture.event.title }).click();
+  await page.getByRole("button", { name: "Reenviar por e-mail" }).click();
+  await expect(page.getByRole("status").filter({ hasText: masked })).toContainText("será tentado de novo automaticamente");
+  await expectNoHorizontalOverflow(page);
+
+  await page.context().clearCookies();
+  await login(page, 1, "/eventos");
+  await page.goto("/painel");
+  await page.getByRole("link", { name: "Ingressos de " + state.fixture.event.title }).click();
+  await expect(page.getByRole("heading", { name: "Ingressos e e-mails" })).toBeVisible();
+  await page.getByLabel("Buscar por participante, e-mail do comprador ou código").fill(participant);
+  await page.getByRole("button", { name: "Buscar ingressos" }).click();
+  const row = page.getByRole("listitem").filter({ hasText: participant });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("comprador " + masked);
+  await expect(row).toContainText("Falhou; nova tentativa às");
+  await row.getByRole("button", { name: "Reenviar ingresso de " + participant }).click();
+  await expect(row.getByRole("status")).toContainText("nova tentativa automática para " + masked);
+  await expectNoHorizontalOverflow(page);
+});

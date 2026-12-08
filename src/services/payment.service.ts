@@ -3,6 +3,7 @@ import { ApiError } from "@/lib/api";
 import { toCents } from "@/lib/money";
 import { generateTicketHash } from "@/lib/ticket/hash";
 import type { AsaasPixCharge } from "@/lib/asaas/types";
+import { enqueueTicketEmails } from "@/services/email-delivery.service";
 
 export async function confirmPayment(id: string, charge: Pick<AsaasPixCharge, "id" | "value"> & Partial<AsaasPixCharge>, now = new Date()) {
   return prisma.$transaction(async tx => {
@@ -28,6 +29,8 @@ export async function confirmPayment(id: string, charge: Pick<AsaasPixCharge, "i
     if (payment.couponId) await tx.coupon.update({ where: { id: payment.couponId }, data: {
       usedCount: { increment: 1 }, ...(payment.couponReserved ? { reservedCount: { decrement: 1 } } : {}),
     } });
+    // O e-mail entra na fila junto com a ativação: se o envio falhar ou o processo cair, ele é tentado de novo.
+    await enqueueTicketEmails(tx, activated.map(ticket => ({ ticketId: ticket.id, to: ticket.user.email, qrHash: ticket.qrHash, reason: "PURCHASE" as const })));
     return activated;
   });
 }

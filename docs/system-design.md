@@ -64,6 +64,7 @@ erDiagram
   COUPON o|--o{ PAYMENT : desconta
   PAYMENT ||--o{ REFUND : registra
   TICKET ||--o| REFUND : estorna
+  TICKET ||--o{ EMAIL_DELIVERY : envia
 ```
 
 `Organization` é o cliente da plataforma: casa (`HOUSE`), atlética (`ATHLETIC`) ou produtor (`PRODUCER`). Cada evento tem `organizationId` obrigatório; `organizerId` só registra quem criou. `OrganizationMember` liga um usuário a uma ou mais organizações com papel `ORGANIZER` ou `STAFF` (uma restrição no banco recusa `BUYER`). Os vínculos decidem o acesso: o organizador administra eventos, cupons, cortesias, borderô e equipe das organizações em que é `ORGANIZER`; a portaria só lista, sincroniza e valida eventos das organizações em que a pessoa é membro. `User.role` virou um resumo para menus, recalculado por `syncUserRole` a cada mudança de equipe (organizador > porteiro > comprador). A migração `20261208000100_organizations` cria a "Organização padrão" e coloca nela os eventos e a equipe já existentes; em banco vazio ela não cria nada.
@@ -92,7 +93,8 @@ sequenceDiagram
   end
   A->>API: Webhook de confirmação
   API->>DB: Trava pagamento; PAID e ingressos ACTIVE uma vez
-  API-->>C: QR disponível na conta; envio de e-mail após commit
+  API->>DB: Mesma transação grava o pedido de e-mail (EmailDelivery)
+  API-->>C: QR disponível na conta; envio do e-mail logo após o commit
 ```
 
 Chave igual com o mesmo pedido reutiliza o registro; chave igual com conteúdo diferente retorna conflito. Número/CVV não entram no banco, logs da API nem no identificador do pedido. A chamada externa não é repetida automaticamente após timeout, pois ela pode ter criado uma cobrança. O webhook consegue localizar o pedido pelo `externalReference` mesmo antes de o ID do gateway ser salvo.
@@ -111,6 +113,17 @@ Pix e cartão à vista podem ser oferecidos pela casa. Cartão depende de `ENABL
 - `DONE` conclui estorno e devolve a vaga uma vez. Recusa ou cancelamento definitivo restaura o ingresso; resultado incerto fica para reconciliação. Não interpretar HTTP 200 ou existência de um item em `refunds` como dinheiro devolvido.
 
 Asaas: [Pix](https://docs.asaas.com/docs/cobrancas-via-pix), [exclusão de cobrança](https://docs.asaas.com/reference/excluir-cobranca), [estornos](https://docs.asaas.com/docs/estornos). Não foi configurado cron nesta entrega. Webhooks perdidos e operações `UNKNOWN` precisam de acompanhamento operacional; não há fila durável nem tela de conciliação completa.
+
+## E-mail do ingresso
+
+Cada envio é uma linha em `EmailDelivery` (tabela `email_deliveries`), gravada na mesma transação que ativa o ingresso (compra), emite a cortesia ou troca o titular (transferência). Se o processo cair depois do commit, o pedido continua na fila. O motivo (`PURCHASE`, `COURTESY`, `TRANSFER`, `RESEND`) escolhe a frase de abertura do e-mail.
+
+- Logo após o commit, a própria requisição tenta enviar e aproveita para processar até cinco tentativas atrasadas. O agendador chama `GET /api/cron/emails` com `Authorization: Bearer <CRON_SECRET>` (16+ caracteres; sem segredo a rota responde 404) e processa até cinquenta por chamada.
+- A reserva usa `FOR UPDATE SKIP LOCKED` e uma trava de dois minutos, então agendadores simultâneos não enviam o mesmo pedido duas vezes. O Resend recebe `idempotencyKey` = `ticket-email-<id>`, o que cobre um processo que caia entre o envio e a gravação do resultado.
+- Falha temporária (rede, 408, 429, 5xx, chave ausente) agenda nova tentativa em 1 min, 5 min, 15 min, 1 h e 6 h; depois da sexta tentativa o envio fica `FAILED`. Recusa definitiva (demais 4xx, como endereço ou remetente inválido) fica `FAILED` na hora.
+- Antes de enviar, confere se o ingresso continua `ACTIVE` e com o mesmo `qrHash`. Envio antigo de um QR trocado na transferência vira `SKIPPED`, então o QR novo nunca vai para o endereço anterior.
+- Reenvio manual: o comprador recebe no e-mail da própria conta (`POST /api/tickets/[ticketId]/resend`); o organizador da organização do evento reenvia para quem recebeu o QR atual — convidado da cortesia, novo titular ou comprador — e nunca para um endereço digitado (`POST /api/painel/eventos/[id]/ingressos/[ticketId]/reenviar`). Três reenvios por ingresso por hora. A tela `/painel/eventos/[id]/ingressos` mostra a situação do último envio de cada ingresso.
+- Remetente: `EMAIL_FROM`, com domínio verificado no Resend. Vazio usa `onboarding@resend.dev`, que só entrega para o dono da conta Resend.
 
 ## Portaria e contingência
 
@@ -157,7 +170,8 @@ Migrations são aditivas. Banco vazio recebe baseline e expansão por `migrate d
 
 - Eventos e equipe são isolados por organização: um organizador de outra organização recebe 404 nos eventos e 403 na equipe, e o porteiro recebe 404 para eventos e ingressos de outra organização. Mudanças de equipe travam a organização e revalidam quem age, então remoções simultâneas não deixam a organização sem organizador.
 - Ainda não há cadastro de organização pelo site (TE-02), painel do administrador (TE-03) nem papéis finos por evento (TE-23). A carteira Asaas continua no usuário criador do evento até a TE-06. A página pública do evento ainda mostra o nome de quem criou, não o da organização.
-- O QR do e-mail é gerado como PNG no servidor e enviado como anexo inline por CID; não usa um gerador público externo. E-mails são enviados depois do commit, sem outbox ou retentativa durável. A conta do comprador continua sendo a fonte do ingresso.
+- O QR do e-mail é gerado como PNG no servidor e enviado como anexo inline por CID; não usa um gerador público externo. A conta do comprador continua sendo a fonte do ingresso.
+- Sem agendador chamando `/api/cron/emails`, uma tentativa atrasada só anda quando outra compra, cortesia, transferência ou reenvio acontece. O agendador depende da hospedagem (TE-10). Entrega em Gmail, Outlook e celular ainda não foi testada; exige o domínio verificado. Cortesias emitidas antes da fila não têm o e-mail do convidado registrado: o reenvio pelo organizador vai para o e-mail da conta dona do ingresso.
 - Falhas internas retornam mensagem genérica e não serializam erros Axios com headers e cartão. Isso não substitui política de retenção, monitoramento e revisão dos demais endpoints.
 - Testes com gateway simulado comprovam regras locais. Sandbox, câmera, áudio, leitor de tela e carga em infraestrutura equivalente são validações separadas.
 

@@ -230,8 +230,8 @@ O e-mail é enviado uma vez, sem nova tentativa, e o remetente ainda não foi va
 
 **Critérios de aceite**
 - [ ] Domínio próprio verificado no Resend (remetente oficial da plataforma).
-- [ ] Envios ficam numa fila com novas tentativas automáticas.
-- [ ] Botão "Reenviar ingresso" para o comprador e para o organizador.
+- [x] Envios ficam numa fila com novas tentativas automáticas.
+- [x] Botão "Reenviar ingresso" para o comprador e para o organizador.
 - [ ] E-mail testado em Gmail, Outlook e celular.
 
 **Depende de:** Nenhuma

@@ -23,6 +23,7 @@ import {
   Wallet,
   Percent,
   Tag,
+  Mail,
 } from "lucide-react";
 import { PublishButton } from "./_components/publish-button";
 import { DeleteButton } from "./_components/delete-button";
@@ -194,6 +195,13 @@ export default async function StaffDashboardPage({ searchParams }: { searchParam
 
                       {dbUser.role === "ORGANIZER" && (
                         <>
+                          <Link
+                            href={`/painel/eventos/${event.id}/ingressos`}
+                            className="nav-control text-muted-fg"
+                            data-tooltip="Ver ingressos e reenviar e-mails" aria-label={"Ingressos de " + event.title}
+                          >
+                            <Mail size={16} /><span className="ml-1 text-xs">Ingressos</span>
+                          </Link>
                           <Link
                             href={`/painel/eventos/${event.id}/cupons`}
                             className="nav-control text-muted-fg"

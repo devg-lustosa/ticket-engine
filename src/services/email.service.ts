@@ -3,42 +3,58 @@ import TicketEmail from "@/emails/TicketEmail";
 import { render } from "@react-email/render";
 import QRCode from "qrcode";
 
-// Usa um valor genérico durante o build do Vercel caso a variável não exista
+// Usa um valor genérico durante o build caso a variável não exista
 const resend = new Resend(process.env.RESEND_API_KEY || "re_dummy_key_for_build");
 
-export async function sendTicketEmail(
-  to: string,
-  ticketData: {
-    participantName: string;
-    eventName: string;
-    eventDate: string;
-    venue: string;
-    qrHash: string;
-  }
-) {
-  if (!process.env.RESEND_API_KEY) {
-    console.warn("RESEND_API_KEY não configurada. E-mail não será enviado.");
-    return;
-  }
+/** Remetente de testes do Resend; só entrega para o dono da conta. Produção precisa de EMAIL_FROM com domínio verificado. */
+const TEST_SENDER = "Ticket Engine <onboarding@resend.dev>";
 
+export function emailSender() {
+  return process.env.EMAIL_FROM?.trim() || TEST_SENDER;
+}
+
+/** Falha de envio. `retryable` diz se vale tentar de novo mais tarde. */
+export class EmailSendError extends Error {
+  constructor(message: string, public retryable: boolean) { super(message); this.name = "EmailSendError"; }
+}
+
+export type TicketEmailData = {
+  participantName: string;
+  eventName: string;
+  eventDate: string;
+  venue: string;
+  qrHash: string;
+  /** Frase de abertura; o padrão fala de pagamento aprovado. */
+  intro?: string;
+  /** Código curto aceito pela portaria. */
+  shortCode?: string;
+};
+
+export async function sendTicketEmail(to: string, ticketData: TicketEmailData, options: { idempotencyKey?: string } = {}): Promise<{ id: string | null }> {
+  if (!process.env.RESEND_API_KEY) throw new EmailSendError("RESEND_API_KEY não configurada.", true);
+
+  const qrImage = await QRCode.toBuffer(ticketData.qrHash, { type: "png", width: 300, margin: 4, errorCorrectionLevel: "M" });
+  const htmlContent = await render(TicketEmail({ ...ticketData, qrImageUrl: "cid:ticket-qr" }) as React.ReactElement);
+
+  let result;
   try {
-    const qrImage = await QRCode.toBuffer(ticketData.qrHash, { type: "png", width: 300, margin: 4, errorCorrectionLevel: "M" });
-    const htmlContent = await render(TicketEmail({ ...ticketData, qrImageUrl: "cid:ticket-qr" }) as React.ReactElement);
-
-    const { data, error } = await resend.emails.send({
-      from: "Ticket Engine <onboarding@resend.dev>", // Usar o email de testes do resend para desenvolvimento
+    result = await resend.emails.send({
+      from: emailSender(),
       to: [to],
       subject: `Seu ingresso para ${ticketData.eventName}`,
       html: htmlContent,
       attachments: [{ filename: "ingresso.png", content: qrImage, contentId: "ticket-qr", contentType: "image/png" }],
-    });
-
-    if (error) {
-      console.error("[EmailService] Erro ao enviar e-mail:", error.name);
-    } else {
-      console.log("[EmailService] E-mail enviado:", data?.id);
-    }
+    }, options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined);
   } catch (error) {
-    console.error("[EmailService] Exceção ao enviar e-mail:", error instanceof Error ? error.name : "UnknownError");
+    // Rede ou provedor fora do ar: tentar de novo depois.
+    throw new EmailSendError(error instanceof Error ? error.name : "UnknownError", true);
   }
+
+  if (result.error) {
+    const status = (result.error as { statusCode?: number | null }).statusCode ?? null;
+    // 4xx (menos 408 e 429) não melhora com nova tentativa: endereço ou remetente recusado.
+    const permanent = status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
+    throw new EmailSendError(`${result.error.name}${status ? ` (${status})` : ""}`, !permanent);
+  }
+  return { id: result.data?.id ?? null };
 }

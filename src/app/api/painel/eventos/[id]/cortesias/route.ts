@@ -3,10 +3,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor, uuid } from "@/lib/api";
 import { generateTicketHash } from "@/lib/ticket/hash";
-import { sendTicketEmail } from "@/services/email.service";
+import { deliverNow, enqueueTicketEmails } from "@/services/email-delivery.service";
 import { managedBy } from "@/services/organization.service";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -31,10 +29,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
       await tx.ticket.createMany({ data: issued });
       await tx.batch.update({ where: { id: batchId }, data: { soldQty: { increment: quantity } } });
-      return issued;
+      const deliveries = await enqueueTicketEmails(tx, issued.map(ticket => ({ ticketId: ticket.id, to: email, qrHash: ticket.qrHash, reason: "COURTESY" as const })));
+      return { issued, deliveries };
     });
-    for (const ticket of tickets) await sendTicketEmail(email, { participantName: name, eventName: event.title,
-      eventDate: format(event.date, "dd 'de' MMMM 'de' yyyy 'às' HH:mm", { locale: ptBR }), venue: event.venue, qrHash: ticket.qrHash });
-    return NextResponse.json({ success: true, quantity: tickets.length });
+    await deliverNow(tickets.deliveries);
+    return NextResponse.json({ success: true, quantity: tickets.issued.length });
   } catch (error) { return apiError(error); }
 }

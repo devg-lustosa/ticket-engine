@@ -23,6 +23,10 @@ import { salesForEvents } from "@/services/sales.service";
 import { getPublishedEvents } from "@/services/event.service";
 import { POST as addTeamMember, DELETE as removeTeamMember } from "@/app/api/painel/equipe/route";
 import { POST as createCoupon } from "@/app/api/painel/eventos/[id]/cupons/route";
+import { POST as resendOwnTicket } from "@/app/api/tickets/[ticketId]/resend/route";
+import { POST as resendEventTicket } from "@/app/api/painel/eventos/[id]/ingressos/[ticketId]/reenviar/route";
+import { GET as emailCron } from "@/app/api/cron/emails/route";
+import { MAX_ATTEMPTS, processDueEmails } from "@/services/email-delivery.service";
 import { GET as gateEvents } from "@/app/api/portaria/events/route";
 
 const gateway = vi.hoisted(() => ({ refundCharge: vi.fn(), cancelCharge: vi.fn(), getCharge: vi.fn(), createOrFindCustomer: vi.fn(), createPixCharge: vi.fn(), createCreditCardCharge: vi.fn(), getPixQrCode: vi.fn() }));
@@ -608,5 +612,148 @@ describe('isolamento entre organizações', () => {
     expect((await sync(new NextRequest('http://localhost/api/portaria/sync?eventId=' + foreign.id))).status).toBe(404);
     expect((await prisma.ticket.findUniqueOrThrow({ where: { id: foreignTicket.id } })).status).toBe('ACTIVE');
     expect((await scan(data.ticket.qrHash, data.event.id)).status).toBe(200);
+  });
+});
+
+describe('fila de e-mails do ingresso', () => {
+  const temporary = Object.assign(new Error('rate_limit_exceeded (429)'), { retryable: true });
+  const permanent = Object.assign(new Error('validation_error (422)'), { retryable: false });
+
+  async function pendingPurchase() {
+    const data = await fixture(1, 50);
+    await prisma.payment.update({ where: { id: data.payment.id }, data: { status: 'PENDING', paidAt: null } });
+    await prisma.ticket.update({ where: { id: data.ticket.id }, data: { status: 'PENDING' } });
+    return data;
+  }
+  function confirmWebhook() {
+    return webhook(new NextRequest('http://localhost/api/webhooks/asaas', { method: 'POST', headers: { 'Content-Type': 'application/json', 'asaas-access-token': process.env.ASAAS_WEBHOOK_SECRET! }, body: JSON.stringify({ event: 'PAYMENT_CONFIRMED', payment: { id: 'pay_test', value: 50 } }) }));
+  }
+  function post(url: string) {
+    return new NextRequest(url, { method: 'POST', headers: { Origin: 'http://localhost' } });
+  }
+
+  it('deveRegistrarEnvioJuntoComAtivacaoEMarcarComoEnviado', async () => {
+    const data = await pendingPurchase();
+    expect((await confirmWebhook()).status).toBe(200);
+    const deliveries = await prisma.emailDelivery.findMany();
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0]).toMatchObject({ ticketId: data.ticket.id, to: 'current@example.test', reason: 'PURCHASE', status: 'SENT', attempts: 1 });
+    expect(email.sendTicketEmail.mock.calls[0][2]).toEqual({ idempotencyKey: 'ticket-email-' + deliveries[0].id });
+  });
+
+  it('deveAgendarNovaTentativaQuandoEnvioFalhaSemDesfazerOIngresso', async () => {
+    const data = await pendingPurchase();
+    email.sendTicketEmail.mockRejectedValueOnce(temporary);
+    expect((await confirmWebhook()).status).toBe(200);
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: data.ticket.id } })).status).toBe('ACTIVE');
+    const failed = await prisma.emailDelivery.findFirstOrThrow();
+    expect(failed).toMatchObject({ status: 'PENDING', attempts: 1, lastError: 'rate_limit_exceeded (429)', lockedUntil: null });
+    expect(failed.nextAttemptAt.getTime()).toBe(now.getTime() + 60_000);
+
+    expect(await processDueEmails()).toMatchObject({ SENT: 0 });
+    vi.setSystemTime(new Date(now.getTime() + 61_000));
+    expect(await processDueEmails()).toMatchObject({ SENT: 1 });
+    expect(await prisma.emailDelivery.findFirstOrThrow()).toMatchObject({ status: 'SENT', attempts: 2 });
+    expect(email.sendTicketEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it('deveDesistirDepoisDaUltimaTentativa', async () => {
+    await pendingPurchase();
+    email.sendTicketEmail.mockRejectedValue(temporary);
+    await confirmWebhook();
+    for (let hour = 1; hour <= 12; hour++) {
+      vi.setSystemTime(new Date(now.getTime() + hour * 60 * 60_000));
+      await processDueEmails();
+    }
+    expect(await prisma.emailDelivery.findFirstOrThrow()).toMatchObject({ status: 'FAILED', attempts: MAX_ATTEMPTS });
+    expect(email.sendTicketEmail).toHaveBeenCalledTimes(MAX_ATTEMPTS);
+  });
+
+  it('deveFalharSemRepetirQuandoOProvedorRecusaOEndereco', async () => {
+    await pendingPurchase();
+    email.sendTicketEmail.mockRejectedValue(permanent);
+    await confirmWebhook();
+    vi.setSystemTime(new Date(now.getTime() + 24 * 60 * 60_000));
+    await processDueEmails();
+    expect(await prisma.emailDelivery.findFirstOrThrow()).toMatchObject({ status: 'FAILED', attempts: 1 });
+    expect(email.sendTicketEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('deveDescartarEnvioAntigoQuandoOQrForTrocadoNaTransferencia', async () => {
+    const data = await pendingPurchase();
+    email.sendTicketEmail.mockRejectedValueOnce(temporary);
+    await confirmWebhook();
+    const response = await transfer(new NextRequest('http://localhost/api/tickets/' + data.ticket.id + '/participant', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ participantName: 'Novo Titular', participantCpf: '52998224725', participantEmail: 'novo@example.test' }) }), { params: Promise.resolve({ ticketId: data.ticket.id }) });
+    expect(response.status).toBe(200);
+    vi.setSystemTime(new Date(now.getTime() + 61_000));
+    await processDueEmails();
+    const ticket = await prisma.ticket.findUniqueOrThrow({ where: { id: data.ticket.id } });
+    expect(await prisma.emailDelivery.findMany({ orderBy: { reason: 'asc' }, select: { reason: true, status: true, to: true } })).toEqual([
+      { reason: 'PURCHASE', status: 'SKIPPED', to: 'current@example.test' },
+      { reason: 'TRANSFER', status: 'SENT', to: 'novo@example.test' },
+    ]);
+    // O QR novo só foi para o novo titular.
+    const newQrRecipients = email.sendTicketEmail.mock.calls.filter(call => call[1].qrHash === ticket.qrHash).map(call => call[0]);
+    expect(newQrRecipients).toEqual(['novo@example.test']);
+  });
+
+  it('deveEnviarCadaPedidoUmaVezComAgendadoresSimultaneos', async () => {
+    const data = await fixture(3, 150);
+    await prisma.emailDelivery.createMany({ data: data.payment.tickets.map(ticket => ({ ticketId: ticket.id, to: 'current@example.test', qrHash: ticket.qrHash, reason: 'PURCHASE' as const, nextAttemptAt: now })) });
+    await Promise.all(Array.from({ length: 5 }, () => processDueEmails()));
+    expect(email.sendTicketEmail).toHaveBeenCalledTimes(3);
+    expect(await prisma.emailDelivery.count({ where: { status: 'SENT', attempts: 1 } })).toBe(3);
+  });
+
+  it('devePermitirReenvioPeloCompradorComLimitePorHora', async () => {
+    const data = await fixture(1, 50, 'BUYER');
+    const call = () => resendOwnTicket(post('http://localhost/api/tickets/' + data.ticket.id + '/resend'), { params: Promise.resolve({ ticketId: data.ticket.id }) });
+    for (let i = 0; i < 3; i++) {
+      const response = await call();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ status: 'SENT', to: 'cu***@example.test' });
+    }
+    expect((await call()).status).toBe(429);
+    expect(email.sendTicketEmail).toHaveBeenCalledTimes(3);
+    expect(email.sendTicketEmail.mock.calls[0][0]).toBe('current@example.test');
+  });
+
+  it('deveRecusarReenvioDeIngressoAlheioOuCancelado', async () => {
+    const data = await fixture(1, 50, 'BUYER');
+    const other = await buyer(1);
+    await prisma.ticket.update({ where: { id: data.ticket.id }, data: { userId: other.id } });
+    expect((await resendOwnTicket(post('http://localhost/api/tickets/' + data.ticket.id + '/resend'), { params: Promise.resolve({ ticketId: data.ticket.id }) })).status).toBe(404);
+    await prisma.ticket.update({ where: { id: data.ticket.id }, data: { userId: data.user.id, status: 'CANCELLED' } });
+    expect((await resendOwnTicket(post('http://localhost/api/tickets/' + data.ticket.id + '/resend'), { params: Promise.resolve({ ticketId: data.ticket.id }) })).status).toBe(409);
+    expect(email.sendTicketEmail).not.toHaveBeenCalled();
+  });
+
+  it('deveReenviarCortesiaParaOConvidadoESomenteNaPropriaOrganizacao', async () => {
+    const data = await fixture(0, 0);
+    const response = await courtesy(new NextRequest('http://localhost/api/painel/eventos/' + data.event.id + '/cortesias', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quantity: 1, name: 'Convidado', email: 'convidado@example.test', batchId: data.batch.id }) }), { params: Promise.resolve({ id: data.event.id }) });
+    expect(response.status).toBe(200);
+    const ticket = await prisma.ticket.findFirstOrThrow({ where: { batchId: data.batch.id } });
+    const resend = () => resendEventTicket(post('http://localhost/api/painel/eventos/' + data.event.id + '/ingressos/' + ticket.id + '/reenviar'), { params: Promise.resolve({ id: data.event.id, ticketId: ticket.id }) });
+    expect((await resend()).status).toBe(200);
+    expect(email.sendTicketEmail.mock.calls.map(call => call[0])).toEqual(['convidado@example.test', 'convidado@example.test']);
+
+    const { organization } = await otherOrganization();
+    await prisma.event.update({ where: { id: data.event.id }, data: { organizationId: organization.id } });
+    expect((await resend()).status).toBe(404);
+    expect(email.sendTicketEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it('deveExigirSegredoNoAgendadorDeEmails', async () => {
+    const data = await fixture(1, 50);
+    await prisma.emailDelivery.create({ data: { ticketId: data.ticket.id, to: 'current@example.test', qrHash: data.ticket.qrHash, reason: 'PURCHASE', nextAttemptAt: now } });
+    const cron = (authorization?: string) => emailCron(new NextRequest('http://localhost/api/cron/emails', { headers: authorization ? { authorization } : {} }));
+    expect((await cron('Bearer qualquer-coisa-longa')).status).toBe(404);
+    vi.stubEnv('CRON_SECRET', 'segredo-do-agendador-local');
+    expect((await cron()).status).toBe(404);
+    expect((await cron('Bearer outro-segredo-qualquer')).status).toBe(404);
+    expect(email.sendTicketEmail).not.toHaveBeenCalled();
+    const response = await cron('Bearer segredo-do-agendador-local');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ SENT: 1 });
   });
 });
