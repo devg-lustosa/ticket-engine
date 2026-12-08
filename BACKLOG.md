@@ -117,11 +117,11 @@ Só é possível virar organizador por script ou sendo promovido por outro organ
 Como dono da plataforma, quero ver todas as organizações, aprovar novos clientes, suspender contas e acompanhar quanto cada uma vendeu e quanto recebi de comissão, para administrar o negócio.
 
 **Critérios de aceite**
-- [ ] Existe um papel de administrador da plataforma, separado de organizador e porteiro.
-- [ ] Lista de organizações com status (em análise, ativa, suspensa).
-- [ ] Por organização e período: total vendido, ingressos, comissão da plataforma.
-- [ ] Suspender uma organização bloqueia novas vendas sem invalidar ingressos já vendidos.
-- [ ] Apenas o administrador acessa essas páginas (teste automatizado).
+- [x] Existe um papel de administrador da plataforma, separado de organizador e porteiro.
+- [x] Lista de organizações com status (em análise, ativa, suspensa).
+- [x] Por organização e período: total vendido, ingressos, comissão da plataforma.
+- [x] Suspender uma organização bloqueia novas vendas sem invalidar ingressos já vendidos.
+- [x] Apenas o administrador acessa essas páginas (teste automatizado).
 
 **Depende de:** TE-01
 

@@ -124,6 +124,7 @@ export default async function EventDetailsPage({ params }: EventPageProps) {
             {/* Mobile Tickets Box (Visible only on mobile, below Local) */}
             <div className="block lg:hidden">
               <TicketsBox
+                salesSuspended={event.organization.status !== "ACTIVE"}
                 batches={event.batches.map((b) => ({
                   ...b,
                   price: Number(b.price),
@@ -196,6 +197,7 @@ export default async function EventDetailsPage({ params }: EventPageProps) {
           {/* Right Column: Tickets Box */}
           <div className="hidden lg:block lg:col-span-1">
             <TicketsBox
+                salesSuspended={event.organization.status !== "ACTIVE"}
               batches={event.batches.map((b) => ({
                 ...b,
                 price: Number(b.price),

@@ -196,3 +196,31 @@ test("deve reenviar o ingresso pelo comprador e pelo organizador e mostrar a sit
   await expect(row.getByRole("status")).toContainText("nova tentativa automática para " + masked);
   await expectNoHorizontalOverflow(page);
 });
+
+test("deve aprovar e suspender organizações somente pela administração da plataforma", async ({ page }) => {
+  await login(page, 0, "/eventos");
+  await expect(page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Administração" })).toHaveCount(0);
+  const hidden = await page.goto("/admin");
+  expect(hidden?.status()).toBe(404);
+
+  await page.context().clearCookies();
+  await login(page, 4, "/eventos");
+  await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Administração" }).click();
+  await expect(page.getByRole("heading", { name: "Organizações", level: 1 })).toBeVisible();
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Atlética QA" }) });
+  await expect(row).toContainText("Ativa");
+  try {
+    await row.getByRole("button", { name: "Suspender Atlética QA" }).click();
+    await row.getByLabel(/Motivo \(suspensão\)/).fill("Contrato em revisão (QA)");
+    await row.getByRole("button", { name: "Confirmar suspensão de Atlética QA" }).click();
+    await expect(row.getByRole("status")).toContainText("novas vendas bloqueadas");
+    await expect(row).toContainText("Suspensa");
+    await expect(row).toContainText("“Contrato em revisão (QA)”");
+    await expectNoHorizontalOverflow(page);  } finally {
+    const reactivate = row.getByRole("button", { name: "Reativar Atlética QA" });
+    if (await reactivate.count()) {
+      await reactivate.click();
+      await expect(row).toContainText("Ativa");
+    }
+  }
+});

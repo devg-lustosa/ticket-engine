@@ -9,7 +9,7 @@ process.loadEnvFile(".env");
 const state = JSON.parse(fs.readFileSync("supabase/.temp/e2e-state.json", "utf8"));
 if (state.phase !== "pronto" || new URL(state.databaseUrl).pathname !== "/ticket_engine_e2e" || state.appUrl !== "http://localhost:3101") throw new Error("Inicie o servidor E2E descartável antes desta suíte.");
 const prisma = new PrismaClient({ datasources: { db: { url: state.databaseUrl } } });
-const [buyer, organizer, staff, otherOrganizer] = state.actors;
+const [buyer, organizer, staff, otherOrganizer, platformAdmin] = state.actors;
 const sessions = new Map(), cases = [];
 
 before(async () => {
@@ -295,4 +295,29 @@ test("deveIsolarEquipeEPortariaEntreOrganizacoes", async () => {
   assert.equal((await api(staff, "/api/checkin", "POST", { eventId: foreign.event.id, qrHash: ticket.qrHash })).status, 404);
   assert.equal((await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).status, "ACTIVE");
   assert.equal((await prisma.organizationMember.findUniqueOrThrow({ where: { organizationId_userId: { organizationId: foreignOrganization, userId: otherOrganizer.id } } })).role, "ORGANIZER");
+});
+
+test("deveRestringirAdministracaoEBloquearVendasDaOrganizacaoSuspensa", async () => {
+  // Sem sessão o proxy leva ao login; com sessão sem o papel, a área não existe (404).
+  assert.equal((await api(null, "/admin")).status, 307);
+  for (const actor of [buyer, organizer, staff]) assert.equal((await api(actor, "/admin")).status, 404);
+  assert.equal((await api(platformAdmin, "/admin")).status, 200);
+
+  const organizationId = await organizationOf(otherOrganizer);
+  const { batch } = await fixture(10, otherOrganizer);
+  const path = "/api/admin/organizacoes/" + organizationId;
+  assert.equal((await api(null, path, "PATCH", { status: "SUSPENDED", reason: "Sem sessão" })).status, 401);
+  for (const actor of [buyer, organizer, otherOrganizer]) assert.equal((await api(actor, path, "PATCH", { status: "SUSPENDED", reason: "Sem permissão" })).status, 404);
+  assert.equal((await api(platformAdmin, path, "PATCH", { status: "SUSPENDED", reason: "Sem motivo" }, { Origin: "https://outro-site.test" })).status, 403);
+  try {
+    const suspended = await api(platformAdmin, path, "PATCH", { status: "SUSPENDED", reason: "Contrato em revisão (QA)" });
+    assert.equal(suspended.status, 200, JSON.stringify(suspended.data));
+    const blocked = await purchase(order(batch));
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.data.code, "ORGANIZATION_INACTIVE");
+  } finally {
+    assert.equal((await api(platformAdmin, path, "PATCH", { status: "ACTIVE" })).status, 200);
+  }
+  const reopened = await purchase(order(batch));
+  assert.ok([200, 202].includes(reopened.status), JSON.stringify(reopened.data));
 });

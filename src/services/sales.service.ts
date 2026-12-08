@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { toCents } from "@/lib/money";
 
 type Row = {
-  eventId: string; batchId: string; saleDate: string; gross: Prisma.Decimal; refunded: Prisma.Decimal; pendingRefund: Prisma.Decimal;
+  organizationId: string; eventId: string; batchId: string; saleDate: string; gross: Prisma.Decimal; refunded: Prisma.Decimal; pendingRefund: Prisma.Decimal;
   paidCount: bigint; freeCount: bigint; checkins: bigint; legacyCount: bigint; untrackedCancellation: bigint;
 };
 
@@ -39,14 +39,21 @@ function summarize(rows: Row[]) {
   return result;
 }
 
-export async function salesForEvents(eventIds: string[]) {
-  if (!eventIds.length) return { events: new Map<string, ReturnType<typeof emptySales>>(), batches: new Map<string, { paidCount: number; cortesiaCount: number; revenue: number; refundedAmount: number; checkins: number }>(), daily: [] as { date: string; vendas: number }[] };
-  const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
+/**
+ * Linhas de venda por evento, lote e dia. Sem `eventIds`, considera a plataforma inteira.
+ * `period` filtra pela data do pagamento (pago ou criado), com fim exclusivo.
+ */
+async function salesRows(filter: { eventIds?: string[]; period?: { from: Date; to: Date } }) {
+  const { eventIds, period } = filter;
+  const byEvent = eventIds ? Prisma.sql`b.event_id IN (${Prisma.join(eventIds)})` : Prisma.sql`TRUE`;
+  const byEventOut = eventIds ? Prisma.sql`event_id IN (${Prisma.join(eventIds)})` : Prisma.sql`TRUE`;
+  const byPeriod = period ? Prisma.sql`AND COALESCE(p.paid_at, p.created_at) >= ${period.from} AND COALESCE(p.paid_at, p.created_at) < ${period.to}` : Prisma.empty;
+  return prisma.$queryRaw<Row[]>(Prisma.sql`
     WITH relevant_payments AS (
       SELECT DISTINCT t.payment_id FROM tickets t JOIN batches b ON b.id = t.batch_id
-      WHERE b.event_id IN (${Prisma.join(eventIds)}) AND t.payment_id IS NOT NULL
+      WHERE ${byEvent} AND t.payment_id IS NOT NULL
     ), weights AS (
-      SELECT t.id, t.batch_id, b.event_id, t.status, t.paid_amount, p.method,
+      SELECT t.id, t.batch_id, b.event_id, e.organization_id, t.status, t.paid_amount, p.method,
         p.amount * 100 AS order_cents,
         COALESCE(t.unit_price, b.price) AS weight,
         SUM(COALESCE(t.unit_price, b.price)) OVER (PARTITION BY p.id) AS total_weight,
@@ -56,9 +63,9 @@ export async function salesForEvents(eventIds: string[]) {
         CASE WHEN r.status = 'DONE' THEN r.amount ELSE 0 END AS refunded,
         CASE WHEN r.status IN ('STARTED', 'PENDING', 'UNKNOWN') THEN r.amount ELSE 0 END AS pending_refund,
         r.status AS refund_status
-      FROM tickets t JOIN batches b ON b.id = t.batch_id JOIN payments p ON p.id = t.payment_id
+      FROM tickets t JOIN batches b ON b.id = t.batch_id JOIN events e ON e.id = b.event_id JOIN payments p ON p.id = t.payment_id
       LEFT JOIN refunds r ON r.ticket_id = t.id
-      WHERE p.id IN (SELECT payment_id FROM relevant_payments) AND p.status IN ('PAID', 'REFUNDED')
+      WHERE p.id IN (SELECT payment_id FROM relevant_payments) AND p.status IN ('PAID', 'REFUNDED') ${byPeriod}
     ), amounts AS (
       SELECT *, CASE WHEN has_snapshot THEN paid_amount * 100
         WHEN total_weight > 0 THEN order_cents * weight / total_weight
@@ -69,7 +76,7 @@ export async function salesForEvents(eventIds: string[]) {
         ROW_NUMBER() OVER (PARTITION BY payment_id ORDER BY raw_cents - FLOOR(raw_cents) DESC, id) AS remainder_rank
       FROM amounts
     )
-    SELECT event_id AS "eventId", batch_id AS "batchId", sale_date AS "saleDate",
+    SELECT organization_id AS "organizationId", event_id AS "eventId", batch_id AS "batchId", sale_date AS "saleDate",
       SUM(floor_cents + CASE WHEN NOT has_snapshot AND remainder_rank <= remaining THEN 1 ELSE 0 END) / 100 AS gross,
       SUM(refunded) AS refunded, SUM(pending_refund) AS "pendingRefund",
       COUNT(*) FILTER (WHERE status IN ('ACTIVE', 'USED') AND method <> 'FREE') AS "paidCount",
@@ -77,8 +84,21 @@ export async function salesForEvents(eventIds: string[]) {
       COUNT(*) FILTER (WHERE status = 'USED') AS checkins,
       COUNT(*) FILTER (WHERE NOT has_snapshot AND method <> 'FREE') AS "legacyCount",
       COUNT(*) FILTER (WHERE status = 'CANCELLED' AND refund_status IS NULL AND method <> 'FREE') AS "untrackedCancellation"
-    FROM ranked WHERE event_id IN (${Prisma.join(eventIds)}) GROUP BY event_id, batch_id, sale_date
+    FROM ranked WHERE ${byEventOut} GROUP BY organization_id, event_id, batch_id, sale_date
   `);
+}
+
+/** Vendas de cada organização no período, pela mesma regra de rateio do painel e do borderô. */
+export async function salesByOrganization(period: { from: Date; to: Date }) {
+  const rows = await salesRows({ period });
+  const grouped = new Map<string, Row[]>();
+  for (const row of rows) grouped.set(row.organizationId, [...(grouped.get(row.organizationId) ?? []), row]);
+  return new Map([...grouped].map(([id, items]) => [id, summarize(items)]));
+}
+
+export async function salesForEvents(eventIds: string[]) {
+  if (!eventIds.length) return { events: new Map<string, ReturnType<typeof emptySales>>(), batches: new Map<string, { paidCount: number; cortesiaCount: number; revenue: number; refundedAmount: number; checkins: number }>(), daily: [] as { date: string; vendas: number }[] };
+  const rows = await salesRows({ eventIds });
   const events = new Map(eventIds.map(id => [id, summarize(rows.filter(row => row.eventId === id))]));
   const batches = new Map<string, { paidCount: number; cortesiaCount: number; revenue: number; refundedAmount: number; checkins: number }>();
   const days = new Map<string, number>();

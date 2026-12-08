@@ -64,6 +64,10 @@ export default async function StaffDashboardPage({ searchParams }: { searchParam
   });
   const events = fetched.slice(0, 50);
   const sales = await salesForEvents(events.map(event => event.id));
+  const inactive = await prisma.organization.findMany({
+    where: { status: { not: "ACTIVE" }, members: { some: { userId: dbUser.id, role: "ORGANIZER" } } },
+    orderBy: { name: "asc" }, select: { id: true, name: true, status: true },
+  });
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -96,6 +100,13 @@ export default async function StaffDashboardPage({ searchParams }: { searchParam
           <h2 className="text-lg font-semibold mb-4">Seus Eventos</h2>
         )}
         
+        {inactive.map(organization => (
+          <p key={organization.id} role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+            {organization.status === "SUSPENDED"
+              ? <><strong>{organization.name}</strong> está suspensa: novas vendas, cortesias e publicações estão bloqueadas. Ingressos já vendidos continuam válidos na portaria. Fale com a plataforma.</>
+              : <><strong>{organization.name}</strong> está em análise: as vendas começam depois da aprovação da plataforma.</>}
+          </p>
+        ))}
         {[...sales.events.values()].some(value => value.legacyPricingTickets || value.unreconciledCancellations) && <p role="status" className="mb-4 text-sm text-warning">Há pedidos antigos sem rateio histórico ou estornos sem conciliação. Confira o borderô antes do fechamento.</p>}
         {events.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 text-center">

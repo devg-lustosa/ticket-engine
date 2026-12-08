@@ -43,6 +43,16 @@ export async function managedOrganization(userId: string, requested?: string | n
 }
 
 /**
+ * Garante que a organização pode vender agora (status ACTIVE). Chame dentro da transação que cria ingressos:
+ * o FOR SHARE faz uma suspensão simultânea esperar esta venda terminar, e as vendas seguintes já a enxergam.
+ * Ingressos já emitidos não passam por aqui: continuam válidos na portaria.
+ */
+export async function assertOrganizationSelling(db: Db, organizationId: string) {
+  const [row] = await db.$queryRaw<{ status: string }[]>`SELECT status FROM organizations WHERE id = ${organizationId} FOR SHARE`;
+  if (row?.status !== "ACTIVE") throw new ApiError(409, "As vendas deste evento estão suspensas no momento.", "ORGANIZATION_INACTIVE");
+}
+
+/**
  * `User.role` resume os vínculos (organizador > porteiro > comprador) e só serve para navegação.
  * Bloqueia o usuário para que alterações simultâneas em organizações diferentes não deixem o resumo errado.
  */

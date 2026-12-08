@@ -28,4 +28,9 @@ describe("entrada e navegação por perfil", () => {
     expect(searchLinksForRole("ORGANIZER").map(link => link.href)).toEqual(expect.arrayContaining(["/painel/equipe", "/painel/eventos/novo"]));
   });
   it("deveManterAjudaEmTodosOsPerfis", () => { expect(navigationForRole(null)).toContainEqual(expect.objectContaining({ href: "/ajuda" })); });
+  it("deveMostrarAdministracaoSomenteAoAdministradorDaPlataforma", () => {
+    for (const role of [null, "BUYER", "ORGANIZER", "STAFF"]) expect(navigationForRole(role).some(link => link.href === "/admin")).toBe(false);
+    expect(navigationForRole("BUYER", { platformAdmin: true }).map(link => link.label)).toEqual(["Início", "Meus ingressos", "Administração", "Ajuda"]);
+    expect(searchLinksForRole("ORGANIZER", { platformAdmin: true }).map(link => link.href)).toContain("/admin");
+  });
 });

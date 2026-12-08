@@ -28,6 +28,13 @@ enum OrganizationType {
   PRODUCER // produtor de eventos
 }
 
+/// Situação do cliente na plataforma. Só ACTIVE vende, publica eventos e emite cortesias.
+enum OrganizationStatus {
+  PENDING   // em análise
+  ACTIVE    // ativa
+  SUSPENDED // suspensa: sem novas vendas; ingressos já vendidos continuam válidos
+}
+
 enum DiscountType {
   PERCENTAGE
   FIXED
@@ -108,6 +115,8 @@ model User {
   hideFromAttendees Boolean @default(false) @map("hide_from_attendees")
   /// Resumo dos vínculos para navegação; o acesso a dados usa OrganizationMember.
   role      Role     @default(BUYER)
+  /// Administrador da plataforma. Independe das organizações; concedido só por script com acesso ao banco.
+  platformAdmin Boolean @default(false) @map("platform_admin")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -115,6 +124,7 @@ model User {
   organizedEvents Event[]   @relation("OrganizerEvents")
   tickets         Ticket[]
   memberships     OrganizationMember[]
+  organizationStatusChanges OrganizationStatusChange[]
 
   @@map("users")
 }
@@ -124,13 +134,33 @@ model Organization {
   id        String           @id @default(uuid())
   name      String
   type      OrganizationType @default(PRODUCER)
+  status    OrganizationStatus @default(ACTIVE)
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
   members OrganizationMember[]
   events  Event[]
+  statusChanges OrganizationStatusChange[]
 
+  @@index([status])
   @@map("organizations")
+}
+
+/// Histórico de aprovações, suspensões e reativações feitas pelo administrador.
+model OrganizationStatusChange {
+  id             String             @id @default(uuid())
+  organizationId String             @map("organization_id")
+  fromStatus     OrganizationStatus @map("from_status")
+  toStatus       OrganizationStatus @map("to_status")
+  reason         String?
+  changedById    String             @map("changed_by_id")
+  createdAt      DateTime           @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  changedBy    User         @relation(fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@map("organization_status_changes")
 }
 
 /// Vínculo de um usuário com uma organização. O papel é ORGANIZER ou STAFF (restrição no banco).

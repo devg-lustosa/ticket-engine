@@ -65,6 +65,8 @@ erDiagram
   PAYMENT ||--o{ REFUND : registra
   TICKET ||--o| REFUND : estorna
   TICKET ||--o{ EMAIL_DELIVERY : envia
+  ORGANIZATION ||--o{ ORGANIZATION_STATUS_CHANGE : historico
+  USER ||--o{ ORGANIZATION_STATUS_CHANGE : decide
 ```
 
 `Organization` é o cliente da plataforma: casa (`HOUSE`), atlética (`ATHLETIC`) ou produtor (`PRODUCER`). Cada evento tem `organizationId` obrigatório; `organizerId` só registra quem criou. `OrganizationMember` liga um usuário a uma ou mais organizações com papel `ORGANIZER` ou `STAFF` (uma restrição no banco recusa `BUYER`). Os vínculos decidem o acesso: o organizador administra eventos, cupons, cortesias, borderô e equipe das organizações em que é `ORGANIZER`; a portaria só lista, sincroniza e valida eventos das organizações em que a pessoa é membro. `User.role` virou um resumo para menus, recalculado por `syncUserRole` a cada mudança de equipe (organizador > porteiro > comprador). A migração `20261208000100_organizations` cria a "Organização padrão" e coloca nela os eventos e a equipe já existentes; em banco vazio ela não cria nada.
@@ -113,6 +115,21 @@ Pix e cartão à vista podem ser oferecidos pela casa. Cartão depende de `ENABL
 - `DONE` conclui estorno e devolve a vaga uma vez. Recusa ou cancelamento definitivo restaura o ingresso; resultado incerto fica para reconciliação. Não interpretar HTTP 200 ou existência de um item em `refunds` como dinheiro devolvido.
 
 Asaas: [Pix](https://docs.asaas.com/docs/cobrancas-via-pix), [exclusão de cobrança](https://docs.asaas.com/reference/excluir-cobranca), [estornos](https://docs.asaas.com/docs/estornos). Não foi configurado cron nesta entrega. Webhooks perdidos e operações `UNKNOWN` precisam de acompanhamento operacional; não há fila durável nem tela de conciliação completa.
+
+## Administração da plataforma
+
+`User.platformAdmin` marca o administrador da plataforma. É separado de `User.role` e dos vínculos de organização: não aparece em nenhuma tela de equipe e só é concedido por script com acesso ao banco (`node --env-file=.env scripts/platform-admin.mjs grant <email>`; também `list` e `revoke`). A pessoa precisa ter entrado na plataforma ao menos uma vez.
+
+`Organization.status` é `PENDING` (em análise), `ACTIVE` ou `SUSPENDED`. Organizações já existentes ficaram `ACTIVE`. O administrador aprova (`PENDING → ACTIVE`), recusa ou suspende (`→ SUSPENDED`, com motivo obrigatório) e reativa (`SUSPENDED → ACTIVE`) em `/admin`, pela rota `PATCH /api/admin/organizacoes/[id]`. Cada mudança trava a organização e grava quem, quando, de qual situação para qual e o motivo em `OrganizationStatusChange`.
+
+Organização que não está `ACTIVE`:
+
+- Não vende: o checkout trava a organização com `FOR SHARE` na mesma transação que reserva o estoque e responde 409 `ORGANIZATION_INACTIVE`. Uma suspensão simultânea espera a venda em andamento terminar; as vendas seguintes já a enxergam.
+- Não emite cortesias nem publica eventos, e seus eventos saem do catálogo. A página do evento continua aberta por link direto, com o aviso "Vendas suspensas".
+- Não invalida o que já foi vendido: o evento continua `PUBLISHED`, a portaria valida normalmente, e pagamentos de pedidos criados antes da suspensão ainda são confirmados pelo webhook. Estornos seguem o fluxo normal.
+- O organizador vê no painel um aviso com a situação.
+
+`/admin` lista as organizações com equipe, eventos, situação e último motivo, e filtra por situação e período. Vendido, ingressos (pagos e cortesias) e comissão por organização usam a mesma consulta e o mesmo rateio do painel e do borderô, filtrados pela data do pagamento em dias de Brasília. A comissão é uma estimativa de 10% das vendas líquidas de estornos até a taxa por contrato (TE-04). Quem não é administrador recebe 404 na página e na API; sem sessão, a página leva ao login e a API responde 401.
 
 ## E-mail do ingresso
 
@@ -169,7 +186,7 @@ Migrations são aditivas. Banco vazio recebe baseline e expansão por `migrate d
 ## Fronteiras e limites
 
 - Eventos e equipe são isolados por organização: um organizador de outra organização recebe 404 nos eventos e 403 na equipe, e o porteiro recebe 404 para eventos e ingressos de outra organização. Mudanças de equipe travam a organização e revalidam quem age, então remoções simultâneas não deixam a organização sem organizador.
-- Ainda não há cadastro de organização pelo site (TE-02), painel do administrador (TE-03) nem papéis finos por evento (TE-23). A carteira Asaas continua no usuário criador do evento até a TE-06. A página pública do evento ainda mostra o nome de quem criou, não o da organização.
+- Ainda não há cadastro de organização pelo site (TE-02) nem papéis finos por evento (TE-23). Novas organizações só nascem por seed ou script; a TE-02 deve criá-las como `PENDING` para passar pela aprovação. A carteira Asaas continua no usuário criador do evento até a TE-06. A página pública do evento ainda mostra o nome de quem criou, não o da organização.
 - O QR do e-mail é gerado como PNG no servidor e enviado como anexo inline por CID; não usa um gerador público externo. A conta do comprador continua sendo a fonte do ingresso.
 - Sem agendador chamando `/api/cron/emails`, uma tentativa atrasada só anda quando outra compra, cortesia, transferência ou reenvio acontece. O agendador depende da hospedagem (TE-10). Entrega em Gmail, Outlook e celular ainda não foi testada; exige o domínio verificado. Cortesias emitidas antes da fila não têm o e-mail do convidado registrado: o reenvio pelo organizador vai para o e-mail da conta dona do ingresso.
 - Falhas internas retornam mensagem genérica e não serializam erros Axios com headers e cartão. Isso não substitui política de retenção, monitoramento e revisão dos demais endpoints.

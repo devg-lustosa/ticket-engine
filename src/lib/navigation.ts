@@ -1,5 +1,7 @@
 export type NavigationRole = "BUYER" | "ORGANIZER" | "STAFF" | string | null;
-export type NavigationIcon = "home" | "manage" | "gate" | "tickets" | "help";
+export type NavigationIcon = "home" | "manage" | "gate" | "tickets" | "admin" | "help";
+/** Acesso que não vem do papel nas organizações. */
+export type NavigationAccess = { platformAdmin?: boolean };
 export type NavigationLink = { label: string; href: string; description: string; icon: NavigationIcon };
 type SearchLink = { label: string; href: string; description: string };
 
@@ -13,13 +15,14 @@ export function homeForRole(role: NavigationRole) {
  * Main bar: one direct button per task, no dropdowns.
  * Início is always the public catalog; management lives behind Gestão.
  */
-export function navigationForRole(role: NavigationRole): NavigationLink[] {
+export function navigationForRole(role: NavigationRole, access: NavigationAccess = {}): NavigationLink[] {
   const links: NavigationLink[] = [
     { label: "Início", href: "/eventos", description: "Todos os eventos à venda", icon: "home" },
   ];
   if (role === "ORGANIZER") links.push({ label: "Gestão", href: "/painel", description: "Eventos, vendas e operação da organização", icon: "manage" });
   if (role === "ORGANIZER" || role === "STAFF") links.push({ label: "Portaria", href: "/portaria", description: "Validar a entrada dos ingressos", icon: "gate" });
   if (role) links.push({ label: "Meus ingressos", href: "/meus-ingressos", description: "QR Code, participante e reembolso", icon: "tickets" });
+  if (access.platformAdmin) links.push({ label: "Administração", href: "/admin", description: "Organizações, aprovações e comissão da plataforma", icon: "admin" });
   links.push({ label: "Ajuda", href: "/ajuda", description: "Como comprar, gerenciar e operar", icon: "help" });
   return links;
 }
@@ -31,7 +34,7 @@ export function isActiveLink(pathname: string, href: string) {
 }
 
 /** Search also reaches pages that sit inside a section of the bar. */
-export function searchLinksForRole(role: NavigationRole): SearchLink[] {
+export function searchLinksForRole(role: NavigationRole, access: NavigationAccess = {}): SearchLink[] {
   const extras: SearchLink[] = [];
   if (role === "ORGANIZER") extras.push(
     { label: "Criar evento", href: "/painel/eventos/novo", description: "Prepare a programação e os lotes" },
@@ -39,5 +42,5 @@ export function searchLinksForRole(role: NavigationRole): SearchLink[] {
     { label: "Configurações", href: "/painel/configuracoes", description: "Dados da sua conta de organização" },
   );
   extras.push({ label: "Acessibilidade", href: "/ajuda#acessibilidade", description: "Teclado, leitura e avisos" });
-  return [...navigationForRole(role), ...extras];
+  return [...navigationForRole(role, access), ...extras];
 }

@@ -5,6 +5,8 @@ import { NextResponse, type NextRequest } from "next/server";
 const ORGANIZER_ROUTES = ["/dashboard"];
 const STAFF_ROUTES     = ["/portaria"];
 const BUYER_ROUTES     = ["/meus-ingressos", "/checkout"];
+/** Sem sessão vai para o login; com sessão e sem o papel, a página responde 404. */
+const ADMIN_ROUTES     = ["/admin"];
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -48,6 +50,7 @@ export async function proxy(request: NextRequest) {
     ...ORGANIZER_ROUTES,
     ...STAFF_ROUTES,
     ...BUYER_ROUTES,
+    ...ADMIN_ROUTES,
   ].some((route) => pathname.startsWith(route));
 
   if (!user && isProtected) {

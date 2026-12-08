@@ -27,6 +27,9 @@ import { POST as resendOwnTicket } from "@/app/api/tickets/[ticketId]/resend/rou
 import { POST as resendEventTicket } from "@/app/api/painel/eventos/[id]/ingressos/[ticketId]/reenviar/route";
 import { GET as emailCron } from "@/app/api/cron/emails/route";
 import { MAX_ATTEMPTS, processDueEmails } from "@/services/email-delivery.service";
+import AdminPage from "@/app/admin/page";
+import { PATCH as changeOrganization } from "@/app/api/admin/organizacoes/[id]/route";
+import { organizationsOverview, parsePeriod } from "@/services/platform.service";
 import { GET as gateEvents } from "@/app/api/portaria/events/route";
 
 const gateway = vi.hoisted(() => ({ refundCharge: vi.fn(), cancelCharge: vi.fn(), getCharge: vi.fn(), createOrFindCustomer: vi.fn(), createPixCharge: vi.fn(), createCreditCardCharge: vi.fn(), getPixQrCode: vi.fn() }));
@@ -755,5 +758,111 @@ describe('fila de e-mails do ingresso', () => {
     const response = await cron('Bearer segredo-do-agendador-local');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ SENT: 1 });
+  });
+});
+
+describe('administração da plataforma', () => {
+  function setStatus(organizationId: string, body: Record<string, unknown>) {
+    return changeOrganization(new NextRequest('http://localhost/api/admin/organizacoes/' + organizationId, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: organizationId }) });
+  }
+  async function asAdmin(userId: string) { await prisma.user.update({ where: { id: userId }, data: { platformAdmin: true } }); }
+  const adminPage = () => AdminPage({ searchParams: Promise.resolve({}) });
+
+  it('deveEsconderAAreaDeQuemNaoEAdministrador', async () => {
+    const data = await fixture(1, 50, 'ORGANIZER');
+    await expect(adminPage()).rejects.toMatchObject({ digest: expect.stringContaining('404') });
+    const response = await setStatus(data.organization.id, { status: 'SUSPENDED', reason: 'Tentativa sem permissão' });
+    expect(response.status).toBe(404);
+    expect((await prisma.organization.findUniqueOrThrow({ where: { id: data.organization.id } })).status).toBe('ACTIVE');
+    expect(await prisma.organizationStatusChange.count()).toBe(0);
+
+    await asAdmin(data.user.id);
+    await expect(adminPage()).resolves.toBeTruthy();
+  });
+
+  it('deveSuspenderBloqueandoNovasVendasSemInvalidarIngressosVendidos', async () => {
+    const data = await fixture(1, 50, 'ORGANIZER');
+    await asAdmin(data.user.id);
+    const suspended = await setStatus(data.organization.id, { status: 'SUSPENDED', reason: 'Contrato em revisão' });
+    expect(suspended.status).toBe(200);
+    expect(await prisma.organizationStatusChange.findFirstOrThrow()).toMatchObject({ organizationId: data.organization.id, fromStatus: 'ACTIVE', toStatus: 'SUSPENDED', reason: 'Contrato em revisão', changedById: data.user.id });
+
+    // Nada novo é vendido, emitido ou publicado.
+    await expect(checkout(data.user, order(data.batch.id), key(), null, now)).rejects.toMatchObject({ status: 409, code: 'ORGANIZATION_INACTIVE' });
+    const courtesyResponse = await courtesy(new NextRequest('http://localhost/api/painel/eventos/' + data.event.id + '/cortesias', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quantity: 1, name: 'Convidado', email: 'convidado@example.test', batchId: data.batch.id }) }), { params: Promise.resolve({ id: data.event.id }) });
+    expect(courtesyResponse.status).toBe(409);
+    await prisma.event.update({ where: { id: data.event.id }, data: { status: 'DRAFT' } });
+    const publish = await editEvent(new NextRequest('http://localhost/api/painel/eventos/' + data.event.id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'PUBLISHED' }) }), { params: Promise.resolve({ id: data.event.id }) });
+    expect(publish.status).toBe(409);
+    await prisma.event.update({ where: { id: data.event.id }, data: { status: 'PUBLISHED' } });
+    expect((await getPublishedEvents()).map(event => event.id)).not.toContain(data.event.id);
+    expect(await prisma.ticket.count()).toBe(1);
+    expect((await prisma.batch.findUniqueOrThrow({ where: { id: data.batch.id } })).soldQty).toBe(1);
+
+    // O ingresso já vendido continua entrando.
+    const entry = await checkin(new NextRequest('http://localhost/api/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qrHash: data.ticket.qrHash, eventId: data.event.id }) }));
+    expect(entry.status).toBe(200);
+
+    expect((await setStatus(data.organization.id, { status: 'ACTIVE' })).status).toBe(200);
+    expect((await checkout(data.user, order(data.batch.id), key(2), null, now)).paymentId).toBeTruthy();
+    expect((await getPublishedEvents()).map(event => event.id)).toContain(data.event.id);
+  });
+
+  it('deveConfirmarPagamentoFeitoAntesDaSuspensao', async () => {
+    const data = await fixture(1, 50, 'ORGANIZER');
+    await prisma.payment.update({ where: { id: data.payment.id }, data: { status: 'PENDING', paidAt: null } });
+    await prisma.ticket.update({ where: { id: data.ticket.id }, data: { status: 'PENDING' } });
+    await asAdmin(data.user.id);
+    expect((await setStatus(data.organization.id, { status: 'SUSPENDED', reason: 'Contrato em revisão' })).status).toBe(200);
+    const response = await webhook(new NextRequest('http://localhost/api/webhooks/asaas', { method: 'POST', headers: { 'Content-Type': 'application/json', 'asaas-access-token': process.env.ASAAS_WEBHOOK_SECRET! }, body: JSON.stringify({ event: 'PAYMENT_CONFIRMED', payment: { id: 'pay_test', value: 50 } }) }));
+    expect(response.status).toBe(200);
+    expect((await prisma.ticket.findUniqueOrThrow({ where: { id: data.ticket.id } })).status).toBe('ACTIVE');
+  });
+
+  it('deveExigirMotivoEAceitarSoMudancasValidas', async () => {
+    const data = await fixture(0, 0, 'ORGANIZER');
+    await asAdmin(data.user.id);
+    expect((await setStatus(data.organization.id, { status: 'SUSPENDED' })).status).toBe(400);
+    expect((await setStatus(data.organization.id, { status: 'SUSPENDED', reason: '  ' })).status).toBe(400);
+    expect((await setStatus(data.organization.id, { status: 'PENDING' })).status).toBe(400);
+    expect((await setStatus(data.organization.id, { status: 'ACTIVE' })).status).toBe(409);
+    expect((await setStatus('00000000-0000-4000-8000-000000000999', { status: 'ACTIVE' })).status).toBe(404);
+
+    // Pedido em análise: aprovar libera as vendas.
+    await prisma.organization.update({ where: { id: data.organization.id }, data: { status: 'PENDING' } });
+    await expect(checkout(data.user, order(data.batch.id), key(), null, now)).rejects.toMatchObject({ code: 'ORGANIZATION_INACTIVE' });
+    const approved = await setStatus(data.organization.id, { status: 'ACTIVE' });
+    expect(await approved.json()).toMatchObject({ from: 'PENDING', to: 'ACTIVE' });
+    expect(await prisma.organizationStatusChange.count()).toBe(1);
+  });
+
+  it('deveSomarVendasIngressosEComissaoPorOrganizacaoNoPeriodo', async () => {
+    const data = await fixture(3, 150, 'ORGANIZER');
+    const { organization } = await otherOrganization();
+    const foreignEvent = await prisma.event.create({ data: { slug: 'evento-vizinho', title: 'Evento Vizinho', venue: 'Local', date: new Date('2026-12-20T12:00:00Z'), status: 'PUBLISHED', organizerId: data.user.id, organizationId: organization.id } });
+    const foreignBatch = await prisma.batch.create({ data: { eventId: foreignEvent.id, name: 'Pista', price: 80, totalQty: 10, soldQty: 1 } });
+    // Venda da outra organização fora do período (outubro).
+    await prisma.payment.create({ data: { amount: 80, method: 'PIX', status: 'PAID', gatewayId: 'pay_old', paidAt: new Date('2026-10-15T12:00:00Z'),
+      tickets: { create: [{ batchId: foreignBatch.id, userId: data.user.id, participantName: 'Antigo', participantCpf: '52998224725', qrHash: 'qr-old', status: 'ACTIVE', unitPrice: 80, paidAmount: 80 }] } } });
+
+    const november = await organizationsOverview(parsePeriod('2026-11-01', '2026-11-30', now));
+    const own = november.rows.find(row => row.id === data.organization.id)!;
+    expect(own.sales).toMatchObject({ grossRevenue: 150, totalTicketsValid: 3, platformFee: 15 });
+    expect(november.rows.find(row => row.id === organization.id)!.sales).toMatchObject({ grossRevenue: 0, totalTicketsValid: 0 });
+    expect(november.total).toEqual({ grossRevenue: 150, netSales: 150, tickets: 3, platformFee: 15 });
+
+    const october = await organizationsOverview(parsePeriod('2026-10-01', '2026-10-31', now));
+    expect(october.rows.find(row => row.id === organization.id)!.sales).toMatchObject({ grossRevenue: 80, totalTicketsValid: 1, platformFee: 8 });
+    expect((await organizationsOverview(parsePeriod(undefined, undefined, now), 'SUSPENDED')).rows).toHaveLength(0);
+  });
+
+  it('deveUsarODiaDeBrasiliaNoPeriodo', () => {
+    const period = parsePeriod('2026-11-01', '2026-11-30', now);
+    expect(period.from.toISOString()).toBe('2026-11-01T03:00:00.000Z');
+    expect(period.to.toISOString()).toBe('2026-12-01T03:00:00.000Z');
+    // Sem datas: do dia 1º do mês corrente até hoje.
+    expect(parsePeriod(undefined, undefined, now)).toMatchObject({ fromDay: '2026-11-01', toDay: '2026-11-11' });
+    // Intervalo invertido volta ao padrão em vez de falhar.
+    expect(parsePeriod('2026-11-30', '2026-11-01', now)).toMatchObject({ fromDay: '2026-11-01', toDay: '2026-11-11' });
   });
 });

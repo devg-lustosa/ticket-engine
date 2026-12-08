@@ -13,7 +13,7 @@ export async function getCurrentUser() {
 
     const dbUser = await prisma.user.findUnique({
       where: { authId: authUser.id },
-      select: { name: true, email: true, role: true, nickname: true, cpf: true, birthDate: true, avatarUrl: true, hideFromAttendees: true },
+      select: { name: true, email: true, role: true, platformAdmin: true, nickname: true, cpf: true, birthDate: true, avatarUrl: true, hideFromAttendees: true },
     });
 
     if (!dbUser) {

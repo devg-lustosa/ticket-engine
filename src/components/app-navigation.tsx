@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, CircleHelp, Home, LayoutDashboard, ScanLine, Search, Ticket, TicketCheck, UserRound, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, CircleHelp, Home, LayoutDashboard, ScanLine, Search, ShieldCheck, Ticket, TicketCheck, UserRound, X, type LucideIcon } from "lucide-react";
 import { getCurrentUser } from "@/services/user.service";
 import { isActiveLink, navigationForRole, searchLinksForRole, type NavigationIcon } from "@/lib/navigation";
 import { siteConfig } from "@/config/site";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type User = Awaited<ReturnType<typeof getCurrentUser>>;
-const icons: Record<NavigationIcon, LucideIcon> = { home: Home, manage: LayoutDashboard, gate: ScanLine, tickets: TicketCheck, help: CircleHelp };
+const icons: Record<NavigationIcon, LucideIcon> = { home: Home, manage: LayoutDashboard, gate: ScanLine, tickets: TicketCheck, admin: ShieldCheck, help: CircleHelp };
 const authPaths =["/login", "/cadastro", "/recuperar-senha", "/atualizar-senha", "/completar-perfil"];
 
 export function AppNavigation() {
@@ -48,8 +48,9 @@ export function AppNavigation() {
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", keyboard); };
   }, [hidden, open]);
   if (hidden) return null;
-  const links = navigationForRole(user?.role ?? null);
-  const results = searchLinksForRole(user?.role ?? null).filter(link => (link.label + " " + link.description).toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")));
+  const access = { platformAdmin: !!user && "platformAdmin" in user && user.platformAdmin === true };
+  const links = navigationForRole(user?.role ?? null, access);
+  const results = searchLinksForRole(user?.role ?? null, access).filter(link => (link.label + " " + link.description).toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")));
   const close = () => setOpen(null);
   const toggle = (label: string) => { lastTrigger.current = document.activeElement as HTMLButtonElement; setOpen(open === label ? null : label); };
   return <header ref={root} className="app-navigation">

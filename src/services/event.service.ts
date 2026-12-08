@@ -5,7 +5,8 @@ import { unstable_cache } from "next/cache";
 export const getPublishedEvents = unstable_cache(
   async () => {
     const events = await prisma.event.findMany({
-      where: { status: "PUBLISHED", date: { gte: new Date() } },
+      // Organização em análise ou suspensa não aparece no catálogo.
+      where: { status: "PUBLISHED", date: { gte: new Date() }, organization: { status: "ACTIVE" } },
       orderBy: { date: "asc" },
       select: { id: true, slug: true, title: true, venue: true, city: true, date: true, coverImage: true,
         batches: { select: { price: true, soldQty: true, totalQty: true, startAt: true, endAt: true } } },
@@ -30,6 +31,9 @@ export const getEventBySlug = unstable_cache(
           },
           organizer: {
             select: { name: true },
+          },
+          organization: {
+            select: { status: true },
           },
         },
       });

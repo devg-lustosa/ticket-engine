@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor, uuid } from "@/lib/api";
 import { generateTicketHash } from "@/lib/ticket/hash";
 import { deliverNow, enqueueTicketEmails } from "@/services/email-delivery.service";
-import { managedBy } from "@/services/organization.service";
+import { assertOrganizationSelling, managedBy } from "@/services/organization.service";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -21,6 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       await tx.$queryRaw`SELECT id FROM batches WHERE id = ${batchId} FOR UPDATE`;
       const batch = await tx.batch.findFirst({ where: { id: batchId, eventId } });
       if (!batch) throw new ApiError(400, "Lote inválido para este evento.");
+      await assertOrganizationSelling(tx, event.organizationId);
       if (quantity > batch.totalQty - batch.soldQty) throw new ApiError(409, "O lote não possui capacidade para estas cortesias.");
       const payment = await tx.payment.create({ data: { gateway: "manual", gatewayId: "FREE_" + randomUUID(), method: "FREE", status: "PAID", amount: 0, paidAt: new Date(), platformFeeBps: 0 } });
       const issued = Array.from({ length: quantity }, () => {

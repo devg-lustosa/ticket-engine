@@ -38,6 +38,10 @@ export async function PATCH(request: Request, context: Context) {
     const event = await ownedEvent(request, context);
     const { status } = await jsonBody(request);
     if (typeof status !== "string" || !["DRAFT", "PUBLISHED", "CANCELLED", "FINISHED"].includes(status)) throw new ApiError(400, "Status inválido.");
+    if (status === "PUBLISHED") {
+      const organization = await prisma.organization.findUniqueOrThrow({ where: { id: event.organizationId }, select: { status: true } });
+      if (organization.status !== "ACTIVE") throw new ApiError(409, "A organização está em análise ou suspensa e não pode publicar eventos.", "ORGANIZATION_INACTIVE");
+    }
     const updated = await prisma.event.update({ where: { id: event.id, organizationId: event.organizationId }, data: { status: status as EventStatus } });
     refresh(updated.slug);
     return NextResponse.json({ event: updated });

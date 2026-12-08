@@ -17,6 +17,8 @@ interface Batch {
 
 interface TicketsBoxProps {
   batches: Batch[];
+  /** Organização em análise ou suspensa: mostra o aviso no lugar da compra. */
+  salesSuspended?: boolean;
 }
 
 function toNum(price: Batch["price"]): number {
@@ -26,7 +28,7 @@ function toNum(price: Batch["price"]): number {
   return Number(price);
 }
 
-export function TicketsBox({ batches }: TicketsBoxProps) {
+export function TicketsBox({ batches, salesSuspended = false }: TicketsBoxProps) {
   const router = useRouter();
   const [quantities, setQuantities] = useState<Record<string, number>>(
     Object.fromEntries(batches.map((b) => [b.id, 0]))
@@ -65,6 +67,19 @@ export function TicketsBox({ batches }: TicketsBoxProps) {
       .map((b) => `${b.id}=${quantities[b.id]}`)
       .join("&");
     router.push(`/checkout?${params}`);
+  }
+
+  if (salesSuspended) {
+    return (
+      <div className="sticky top-6 bg-[var(--card)] rounded-2xl shadow-xl border border-[var(--border)] overflow-hidden">
+        <div className="bg-[var(--muted)] p-4 text-center">
+          <h3 className="font-bold text-lg text-[var(--foreground)]">Ingressos</h3>
+        </div>
+        <p role="status" className="p-6 text-center text-sm text-[var(--muted-fg)]">
+          Vendas suspensas no momento. Quem já comprou continua com o ingresso válido.
+        </p>
+      </div>
+    );
   }
 
   return (

@@ -9,6 +9,7 @@ import { generateTicketHash } from "@/lib/ticket/hash";
 import { createOrFindCustomer, createPixCharge, createCreditCardCharge, getPixQrCode } from "@/lib/asaas/client";
 import { confirmPayment, releaseFailedCheckout } from "@/services/payment.service";
 import { deliverNow } from "@/services/email-delivery.service";
+import { assertOrganizationSelling } from "@/services/organization.service";
 import { format } from "date-fns";
 
 type Card = { holderName: string; holderCpf: string; number: string; expiryMonth: string; expiryYear: string; ccv: string; installmentCount: number; postalCode: string; address: string; addressNumber: string; phone: string };
@@ -60,6 +61,7 @@ async function reserveCheckout(actor: Actor, input: CheckoutInput, checkoutKey: 
     const batches = await tx.batch.findMany({ where: { id: { in: ids } }, include: { event: { include: { organizer: true } } } });
     if (batches.length !== ids.length) throw new ApiError(404, "Lote não encontrado.");
     if (new Set(batches.map(batch => batch.eventId)).size !== 1) throw new ApiError(400, "Compre ingressos de um único evento por pedido.");
+    await assertOrganizationSelling(tx, batches[0].event.organizationId);
     for (const batch of batches) {
       const quantity = input.tickets.filter(item => item.batchId === batch.id).length;
       if (batch.event.status !== "PUBLISHED" || (batch.startAt && batch.startAt > now) || (batch.endAt && batch.endAt < now)) throw new ApiError(409, "Lote indisponível para venda.");
