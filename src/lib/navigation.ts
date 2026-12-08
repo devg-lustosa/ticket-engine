@@ -17,7 +17,7 @@ export function navigationForRole(role: NavigationRole): NavigationLink[] {
   const links: NavigationLink[] = [
     { label: "Início", href: "/eventos", description: "Todos os eventos à venda", icon: "home" },
   ];
-  if (role === "ORGANIZER") links.push({ label: "Gestão", href: "/painel", description: "Seus eventos, criar evento, equipe e configurações", icon: "manage" });
+  if (role === "ORGANIZER") links.push({ label: "Gestão", href: "/painel", description: "Eventos, vendas e operação da organização", icon: "manage" });
   if (role === "ORGANIZER" || role === "STAFF") links.push({ label: "Portaria", href: "/portaria", description: "Validar a entrada dos ingressos", icon: "gate" });
   if (role) links.push({ label: "Meus ingressos", href: "/meus-ingressos", description: "QR Code, participante e reembolso", icon: "tickets" });
   links.push({ label: "Ajuda", href: "/ajuda", description: "Como comprar, gerenciar e operar", icon: "help" });
