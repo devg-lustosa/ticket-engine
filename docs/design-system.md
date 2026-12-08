@@ -4,22 +4,23 @@ Contrato de interface para comprador, organizador e portaria. Leia antes de cria
 
 ## Produto e tarefas
 
-| Perfil | Início | Tarefa principal | Caminhos secundários |
+| Perfil | Após o login | Botões da barra | Tarefa principal |
 |---|---|---|---|
-| Visitante e comprador | `/eventos` | Escolher evento e ingresso | Meus ingressos, ajuda, conta |
-| Organizador | `/painel` | Preparar evento e acompanhar vendas | Cupons, cortesias, borderô, equipe, portaria |
-| Porteiro (`STAFF`) | `/portaria` | Escolher evento e registrar entrada | Sincronização, busca nominal, ajuda, conta |
+| Visitante | `/eventos` | Início · Ajuda | Escolher evento e ingresso |
+| Comprador | `/eventos` | Início · Meus ingressos · Ajuda | Comprar e apresentar o ingresso |
+| Organizador | `/eventos` | Início · Gestão · Portaria · Meus ingressos · Ajuda | Preparar evento e acompanhar vendas |
+| Porteiro (`STAFF`) | `/portaria` | Início · Portaria · Meus ingressos · Ajuda | Escolher evento e registrar entrada |
 
-`/` resolve a sessão e encaminha conforme `homeForRole`. Um organizador também pode comprar e operar a portaria. O schema tem uma role por usuário; não há perfil `ADMIN` nem seletor que aumente permissões. Fonte: [navigation.ts](../src/lib/navigation.ts), [page.tsx](../src/app/page.tsx).
+**Início** é sempre o catálogo público `/eventos`. **Gestão** abre `/painel`, onde ficam os eventos do organizador, Criar evento e as abas Equipe e Configurações. `/` resolve a sessão e encaminha conforme `homeForRole`; o porteiro continua entrando direto na portaria. Um organizador também pode comprar e operar a portaria. O schema tem uma role por usuário; não há perfil `ADMIN` nem seletor que aumente permissões. Fonte: [navigation.ts](../src/lib/navigation.ts), [page.tsx](../src/app/page.tsx).
 
 ## Navegação
 
-[AppNavigation](../src/components/app-navigation.tsx) oferece marca, identificação do perfil, tema, conta e menus por tarefa. A referência recebida orientou a hierarquia de duas linhas; não foram copiados módulos que o produto não possui.
+[AppNavigation](../src/components/app-navigation.tsx) oferece marca, identificação do perfil, tema, conta e uma linha de botões por tarefa. Fonte das listas: [navigation.ts](../src/lib/navigation.ts).
 
-- Barra flutuante centralizada, com largura limitada e itens centralizados. Em telas pequenas, menus quebram linha e a conta usa ícone com nome acessível; a altura medida atualiza o deslocamento dos painéis e âncoras. A rodada local verificou 320 px sem transbordamento.
-- Menus abrem por clique, Enter ou Espaço. Links usam a navegação normal de Tab; não são um widget ARIA `menu` com atalhos inventados.
-- Escape fecha e devolve foco ao acionador. Clique externo fecha o painel.
-- Busca filtra páginas e ações permitidas ao perfil; não pesquisa registros do banco. Atalho Control+K ou Command+K.
+- **Sem menus suspensos na barra.** Cada tarefa é um botão direto com ícone e nome, para quem não conhece o sistema não precisar abrir listas para achar o caminho. Subpáginas ficam dentro da seção (ex.: Equipe dentro de Gestão) e mantêm o botão da seção destacado.
+- Barra flutuante centralizada, com largura limitada. Em telas pequenas os botões viram ícone em cima e nome embaixo, distribuídos na largura, e a conta usa ícone com nome acessível. Não esconder o nome do botão: o ícone sozinho não basta.
+- Os únicos painéis que abrem são a busca e o menu da conta (Minha conta, Perfil e privacidade, Sair). Escape fecha e devolve foco ao acionador. Clique externo fecha o painel.
+- Busca filtra páginas e ações permitidas ao perfil, incluindo as subpáginas (Criar evento, Equipe, Configurações, Acessibilidade); não pesquisa registros do banco. Atalho Control+K ou Command+K.
 - `aria-expanded`, `aria-controls`, `aria-current`, rótulos e foco visível comunicam estado. Esconder um link não substitui autorização no servidor.
 - A navegação não aparece nos formulários de autenticação. As páginas mantêm seus títulos e ações locais.
 - `/dashboard` e `/dashboard/novo` encaminham aos fluxos canônicos do painel. Não criar outro painel com cálculos próprios.

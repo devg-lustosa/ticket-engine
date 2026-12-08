@@ -3,14 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, Home, Search, Ticket, UserRound, X } from "lucide-react";
+import { ChevronDown, CircleHelp, Home, LayoutDashboard, ScanLine, Search, Ticket, TicketCheck, UserRound, X, type LucideIcon } from "lucide-react";
 import { getCurrentUser } from "@/services/user.service";
-import { homeForRole, navigationForRole } from "@/lib/navigation";
+import { isActiveLink, navigationForRole, searchLinksForRole, type NavigationIcon } from "@/lib/navigation";
 import { siteConfig } from "@/config/site";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type User = Awaited<ReturnType<typeof getCurrentUser>>;
-const authPaths = ["/login", "/cadastro", "/recuperar-senha", "/atualizar-senha", "/completar-perfil"];
+const icons: Record<NavigationIcon, LucideIcon> = { home: Home, manage: LayoutDashboard, gate: ScanLine, tickets: TicketCheck, help: CircleHelp };
+const authPaths =["/login", "/cadastro", "/recuperar-senha", "/atualizar-senha", "/completar-perfil"];
 
 export function AppNavigation() {
   const pathname = usePathname();
@@ -47,14 +48,14 @@ export function AppNavigation() {
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", keyboard); };
   }, [hidden, open]);
   if (hidden) return null;
-  const groups = navigationForRole(user?.role ?? null);
-  const results = groups.flatMap(group => group.links).filter(link => (link.label + " " + link.description).toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")));
+  const links = navigationForRole(user?.role ?? null);
+  const results = searchLinksForRole(user?.role ?? null).filter(link => (link.label + " " + link.description).toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")));
   const close = () => setOpen(null);
   const toggle = (label: string) => { lastTrigger.current = document.activeElement as HTMLButtonElement; setOpen(open === label ? null : label); };
   return <header ref={root} className="app-navigation">
     <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
     <div className="app-navigation-top">
-      <Link href="/" onClick={close} className="flex shrink-0 items-center gap-2 whitespace-nowrap font-semibold" aria-label="Voltar ao início do seu perfil" data-tooltip="Voltar ao início do seu perfil"><Ticket size={23} aria-hidden="true" /><span>{siteConfig.name}</span></Link>
+      <Link href="/" onClick={close} className="flex shrink-0 items-center gap-2 whitespace-nowrap font-semibold" aria-label="Voltar ao início" data-tooltip="Voltar ao início"><Ticket size={23} aria-hidden="true" /><span>{siteConfig.name}</span></Link>
       <span className="hidden text-xs text-muted-fg md:block">{!loaded ? "Carregando perfil…" : user?.role === "ORGANIZER" ? "Área do organizador" : user?.role === "STAFF" ? "Operação da portaria" : "Encontre seu próximo evento"}</span>
       <div className="flex items-center gap-1 sm:gap-2">
         <button ref={searchButton} className="nav-control" aria-label="Buscar páginas e ações. Atalho Control K" aria-expanded={open === "Busca"} aria-controls="nav-search" onClick={() => { toggle("Busca"); requestAnimationFrame(() => searchInput.current?.focus()); }} data-tooltip="Buscar páginas e ações. Atalho Control K"><Search size={18} aria-hidden="true" /><span className="hidden sm:inline">Buscar</span></button>
@@ -66,11 +67,10 @@ export function AppNavigation() {
       </div>
     </div>
     <nav aria-label="Navegação principal" className="app-navigation-links">
-      <Link href={homeForRole(user?.role ?? null)} onClick={close} aria-current={pathname === homeForRole(user?.role ?? null) ? "page" : undefined} className="nav-control" data-tooltip="Início"><Home size={17} aria-hidden="true" />Início</Link>
-      {groups.map(group => <div key={group.label} className="relative">
-        <button className="nav-control" aria-expanded={open === group.label} aria-controls={"nav-" + group.label} onClick={() => toggle(group.label)} data-tooltip={"Abrir menu " + group.label}>{group.label}<ChevronDown size={14} aria-hidden="true" /></button>
-        {open === group.label && <div id={"nav-" + group.label} className="nav-popover">{group.links.map(link => <Link key={link.href} href={link.href} onClick={close} aria-current={pathname === link.href ? "page" : undefined}><span className="block font-medium">{link.label}</span><span className="block text-xs text-muted-fg">{link.description}</span></Link>)}</div>}
-      </div>)}
+      {links.map(link => {
+        const Icon = icons[link.icon];
+        return <Link key={link.href} href={link.href} onClick={close} aria-current={isActiveLink(pathname, link.href) ? "page" : undefined} className="nav-control nav-link" data-tooltip={link.description}><Icon size={18} aria-hidden="true" /><span>{link.label}</span></Link>;
+      })}
     </nav>
     {open === "Busca" && <div id="nav-search" className="nav-search-panel">
       <div className="flex gap-2"><label className="sr-only" htmlFor="nav-query">Buscar páginas e ações disponíveis</label><input ref={searchInput} id="nav-query" className="ui-input" placeholder="Buscar páginas e ações…" value={query} onChange={event => setQuery(event.target.value)} /><button className="nav-control" aria-label="Fechar busca" onClick={close} data-tooltip="Fechar busca"><X size={19} /></button></div>

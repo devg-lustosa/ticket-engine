@@ -2,15 +2,16 @@ import { test, expect } from "@playwright/test";
 import { apiAs, control, expectNoHorizontalOverflow, login, restoreCatalog, state } from "./helpers";
 
 for (const profile of [
-  { name: "comprador", actor: 0, home: "/eventos", groups: ["Ingressos", "Ajuda"] },
-  { name: "organizador", actor: 1, home: "/painel", groups: ["Gestão", "Operação", "Ingressos", "Ajuda"] },
-  { name: "portaria", actor: 2, home: "/portaria", groups: ["Operação", "Ingressos", "Ajuda"] },
+  { name: "comprador", actor: 0, home: "/eventos", links: ["Início", "Meus ingressos", "Ajuda"] },
+  { name: "organizador", actor: 1, home: "/eventos", links: ["Início", "Gestão", "Portaria", "Meus ingressos", "Ajuda"] },
+  { name: "portaria", actor: 2, home: "/portaria", links: ["Início", "Portaria", "Meus ingressos", "Ajuda"] },
 ]) {
-  test("deve abrir o início e os menus do " + profile.name, async ({ page }) => {
+  test("deve abrir o início e os botões do " + profile.name, async ({ page }) => {
     await login(page, profile.actor, profile.home);
     const navigation = page.getByRole("navigation", { name: "Navegação principal" });
-    await expect(navigation.getByRole("link", { name: "Início", exact: true })).toHaveAttribute("href", profile.home);
-    await expect(navigation.getByRole("button")).toHaveText(profile.groups);
+    await expect(navigation.getByRole("link", { name: "Início", exact: true })).toHaveAttribute("href", "/eventos");
+    await expect(navigation.getByRole("link")).toHaveText(profile.links);
+    await expect(navigation.getByRole("button")).toHaveCount(0);
     await page.goto("/");
     await expect(page).toHaveURL(state.appUrl + profile.home);
     await expectNoHorizontalOverflow(page);
@@ -18,7 +19,7 @@ for (const profile of [
 }
 
 test("deve buscar páginas pelo teclado e devolver o foco ao fechar", async ({ page }, testInfo) => {
-  await login(page, 1, "/painel");
+  await login(page, 1, "/eventos");
   const trigger = page.getByRole("button", { name: "Buscar páginas e ações. Atalho Control K" });
   await trigger.hover();
   await expect(page.getByRole("tooltip", { name: "Buscar páginas e ações. Atalho Control K" })).toBeVisible();
@@ -31,13 +32,11 @@ test("deve buscar páginas pelo teclado e devolver o foco ao fechar", async ({ p
   await expect(search).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect(page.getByRole("tooltip", { name: "Buscar páginas e ações. Atalho Control K" })).toBeHidden();
-  const help = page.getByRole("navigation", { name: "Navegação principal" }).getByRole("button", { name: "Ajuda", exact: true });
-  await help.click({ timeout: 5000 });
-  await expect(page.getByRole("tooltip")).toBeHidden();
   const screenshot = testInfo.outputPath("navegacao-tooltip-depois.png");
   await page.screenshot({ path: screenshot });
   await testInfo.attach("menu-apos-escape", { path: screenshot, contentType: "image/png" });
-  await page.getByRole("link", { name: /Central de ajuda/ }).click();
+  // The bar has no dropdowns: Ajuda is a direct link that must still be clickable after Escape.
+  await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Ajuda", exact: true }).click({ timeout: 5000 });
   await expect(page).toHaveURL(state.appUrl + "/ajuda");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expectNoHorizontalOverflow(page);
@@ -97,7 +96,7 @@ test("deve distinguir falha do catálogo vazio e recuperar pela ação de tentar
 
 test("deve limpar o formulário e atualizar a equipe após adicionar um membro", async ({ page }, testInfo) => {
   try {
-    await login(page, 1, "/painel");
+    await login(page, 1, "/eventos");
     await page.goto("/painel/equipe");
     const email = page.getByPlaceholder("email@exemplo.com");
     await email.fill(state.actors[0].email);

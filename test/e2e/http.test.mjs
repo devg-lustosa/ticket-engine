@@ -70,7 +70,7 @@ async function activeTicket(batch, status = "ACTIVE") {
 }
 
 test("deveDirecionarCadaPerfilParaSuaTelaInicial", async () => {
-  for (const [actor, home] of [[buyer, "/eventos"], [organizer, "/painel"], [staff, "/portaria"], [otherOrganizer, "/painel"]]) {
+  for (const [actor, home] of [[buyer, "/eventos"], [organizer, "/eventos"], [staff, "/portaria"], [otherOrganizer, "/eventos"]]) {
     const response = await api(actor, "/"); assert.equal(response.status, 307); assert.equal(response.location, home);
   }
 });

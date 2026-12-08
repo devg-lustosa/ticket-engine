@@ -1,31 +1,43 @@
 export type NavigationRole = "BUYER" | "ORGANIZER" | "STAFF" | string | null;
-export type NavigationGroup = { label: string; links: { label: string; href: string; description: string }[] };
+export type NavigationIcon = "home" | "manage" | "gate" | "tickets" | "help";
+export type NavigationLink = { label: string; href: string; description: string; icon: NavigationIcon };
+type SearchLink = { label: string; href: string; description: string };
 
+/** Where "/" sends each profile right after login. */
 export function homeForRole(role: NavigationRole) {
-  if (role === "ORGANIZER") return "/painel";
   if (role === "STAFF") return "/portaria";
   return "/eventos";
 }
 
-export function navigationForRole(role: NavigationRole): NavigationGroup[] {
-  const groups: NavigationGroup[] = [];
-  if (role === "ORGANIZER") groups.push({ label: "Gestão", links: [
-    { label: "Meus eventos e borderôs", href: "/painel", description: "Vendas, cupons e fechamento por evento" },
+/**
+ * Main bar: one direct button per task, no dropdowns.
+ * Início is always the public catalog; management lives behind Gestão.
+ */
+export function navigationForRole(role: NavigationRole): NavigationLink[] {
+  const links: NavigationLink[] = [
+    { label: "Início", href: "/eventos", description: "Todos os eventos à venda", icon: "home" },
+  ];
+  if (role === "ORGANIZER") links.push({ label: "Gestão", href: "/painel", description: "Seus eventos, criar evento, equipe e configurações", icon: "manage" });
+  if (role === "ORGANIZER" || role === "STAFF") links.push({ label: "Portaria", href: "/portaria", description: "Validar a entrada dos ingressos", icon: "gate" });
+  if (role) links.push({ label: "Meus ingressos", href: "/meus-ingressos", description: "QR Code, participante e reembolso", icon: "tickets" });
+  links.push({ label: "Ajuda", href: "/ajuda", description: "Como comprar, gerenciar e operar", icon: "help" });
+  return links;
+}
+
+/** A bar link stays highlighted on its sub-pages (e.g. Gestão on /painel/equipe). */
+export function isActiveLink(pathname: string, href: string) {
+  if (href === "/eventos") return pathname === "/eventos" || pathname.startsWith("/evento/");
+  return pathname === href || pathname.startsWith(href + "/");
+}
+
+/** Search also reaches pages that sit inside a section of the bar. */
+export function searchLinksForRole(role: NavigationRole): SearchLink[] {
+  const extras: SearchLink[] = [];
+  if (role === "ORGANIZER") extras.push(
     { label: "Criar evento", href: "/painel/eventos/novo", description: "Prepare a programação e os lotes" },
     { label: "Equipe", href: "/painel/equipe", description: "Contas de operação da casa" },
     { label: "Configurações", href: "/painel/configuracoes", description: "Dados da sua conta de organização" },
-  ] });
-  if (role === "ORGANIZER" || role === "STAFF") groups.push({ label: "Operação", links: [
-    { label: "Portaria", href: "/portaria", description: "Selecione o evento e valide ingressos" },
-    { label: "Ajuda da portaria", href: "/ajuda#portaria", description: "Lista offline e conflitos de entrada" },
-  ] });
-  groups.push({ label: "Ingressos", links: [
-    { label: "Próximos eventos", href: "/eventos", description: "Programação e ingressos disponíveis" },
-    ...(role ? [{ label: "Meus ingressos", href: "/meus-ingressos", description: "QR Code, participante e reembolso" }] : []),
-  ] });
-  groups.push({ label: "Ajuda", links: [
-    { label: "Central de ajuda", href: "/ajuda", description: "Como comprar, gerenciar e operar" },
-    { label: "Acessibilidade", href: "/ajuda#acessibilidade", description: "Teclado, leitura e avisos" },
-  ] });
-  return groups;
+  );
+  extras.push({ label: "Acessibilidade", href: "/ajuda#acessibilidade", description: "Teclado, leitura e avisos" });
+  return [...navigationForRole(role), ...extras];
 }
