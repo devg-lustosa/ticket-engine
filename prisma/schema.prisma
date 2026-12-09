@@ -33,6 +33,7 @@ enum OrganizationStatus {
   PENDING   // em análise
   ACTIVE    // ativa
   SUSPENDED // suspensa: sem novas vendas; ingressos já vendidos continuam válidos
+  REJECTED  // pedido de cadastro recusado; o solicitante pode enviar outro
 }
 
 enum DiscountType {
@@ -95,6 +96,8 @@ enum EmailReason {
   COURTESY
   TRANSFER
   RESEND
+  ORGANIZATION_APPROVED // pedido de organizador aprovado
+  ORGANIZATION_REJECTED // pedido de organizador recusado
 }
 
 // ─── Models ───────────────────────────────────────────────────────
@@ -125,6 +128,7 @@ model User {
   tickets         Ticket[]
   memberships     OrganizationMember[]
   organizationStatusChanges OrganizationStatusChange[]
+  organizationRequests      Organization[] @relation("OrganizationRequests")
 
   @@map("users")
 }
@@ -135,14 +139,26 @@ model Organization {
   name      String
   type      OrganizationType @default(PRODUCER)
   status    OrganizationStatus @default(ACTIVE)
+  /// Dados do pedido de cadastro (TE-02). CPF ou CNPJ só com dígitos.
+  document     String?
+  city         String?
+  state        String?
+  contactName  String? @map("contact_name")
+  /// Telefone/WhatsApp com DDD, só dígitos.
+  contactPhone String? @map("contact_phone")
+  /// Quem pediu o cadastro pelo site; vira organizador ao ser aprovado.
+  requestedById String? @map("requested_by_id")
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
   members OrganizationMember[]
   events  Event[]
   statusChanges OrganizationStatusChange[]
+  requestedBy   User? @relation("OrganizationRequests", fields: [requestedById], references: [id], onDelete: SetNull)
+  emailDeliveries EmailDelivery[]
 
   @@index([status])
+  @@index([requestedById])
   @@map("organizations")
 }
 
@@ -331,14 +347,16 @@ model Coupon {
   @@map("coupons")
 }
 
-/// Fila durável de e-mails de ingresso. Criada na mesma transação que libera o ingresso.
+/// Fila durável de e-mails. Criada na mesma transação que libera o ingresso ou decide o pedido de organização.
+/// Cada envio é de um ingresso (ticketId e qrHash) ou de uma organização (organizationId): restrição no banco.
 model EmailDelivery {
   id            String              @id @default(uuid())
-  ticketId      String              @map("ticket_id")
+  ticketId      String?             @map("ticket_id")
+  organizationId String?            @map("organization_id")
   to            String              @map("to_address")
   reason        EmailReason
   /// QR vigente quando o envio foi pedido; se o ingresso trocar de QR, o envio é descartado.
-  qrHash        String              @map("qr_hash")
+  qrHash        String?             @map("qr_hash")
   status        EmailDeliveryStatus @default(PENDING)
   attempts      Int                 @default(0)
   nextAttemptAt DateTime            @default(now()) @map("next_attempt_at")
@@ -349,10 +367,12 @@ model EmailDelivery {
   createdAt     DateTime            @default(now()) @map("created_at")
   updatedAt     DateTime            @updatedAt @map("updated_at")
 
-  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  ticket       Ticket?       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([status, nextAttemptAt])
   @@index([ticketId, createdAt])
+  @@index([organizationId])
   @@map("email_deliveries")
 }
 

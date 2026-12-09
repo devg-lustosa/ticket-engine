@@ -29,15 +29,19 @@ import { GET as emailCron } from "@/app/api/cron/emails/route";
 import { MAX_ATTEMPTS, processDueEmails } from "@/services/email-delivery.service";
 import AdminPage from "@/app/admin/page";
 import { PATCH as changeOrganization } from "@/app/api/admin/organizacoes/[id]/route";
-import { organizationsOverview, parsePeriod } from "@/services/platform.service";
+import { changeOrganizationStatus, organizationsOverview, parsePeriod } from "@/services/platform.service";
+import { POST as requestOrganizer } from "@/app/api/organizacoes/pedidos/route";
+import SellTicketsPage from "@/app/quero-vender/page";
 import { GET as gateEvents } from "@/app/api/portaria/events/route";
 
 const gateway = vi.hoisted(() => ({ refundCharge: vi.fn(), cancelCharge: vi.fn(), getCharge: vi.fn(), createOrFindCustomer: vi.fn(), createPixCharge: vi.fn(), createCreditCardCharge: vi.fn(), getPixQrCode: vi.fn() }));
-const email = vi.hoisted(() => ({ sendTicketEmail: vi.fn() }));
+const email = vi.hoisted(() => ({ sendTicketEmail: vi.fn(), sendOrganizationEmail: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { getUser: async () => ({ data: { user: { id: "auth-current" } } }) },
 }) }));
 vi.mock("@/lib/asaas/client", () => gateway);
+// Páginas com componentes de cliente renderizadas fora do App Router.
+vi.mock("next/navigation", async original => ({ ...await original<typeof import("next/navigation")>(), useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/services/email.service", () => email);
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: (...args: unknown[]) => unknown) => async (...args: unknown[]) => JSON.parse(JSON.stringify(await fn(...args))) }));
 
@@ -84,6 +88,7 @@ beforeEach(async () => {
   gateway.createCreditCardCharge.mockReset().mockImplementation(async input => ({ id: "card_" + input.externalReference.replace(/[^\w]/g, "_"), status: "CONFIRMED", value: input.value, netValue: input.value }));
   gateway.getPixQrCode.mockReset().mockResolvedValue({ payload: "PIX_TEST", encodedImage: "TEST_IMAGE", expirationDate: "2026-11-12T12:00:00Z" });
   email.sendTicketEmail.mockReset().mockResolvedValue(undefined);
+  email.sendOrganizationEmail.mockReset().mockResolvedValue({ id: "email_org" });
 });
 
 function key(index = 1) { return "00000000-0000-4000-8000-" + String(index).padStart(12, "0"); }
@@ -826,6 +831,8 @@ describe('administração da plataforma', () => {
     expect((await setStatus(data.organization.id, { status: 'SUSPENDED', reason: '  ' })).status).toBe(400);
     expect((await setStatus(data.organization.id, { status: 'PENDING' })).status).toBe(400);
     expect((await setStatus(data.organization.id, { status: 'ACTIVE' })).status).toBe(409);
+    // Recusar só se aplica a pedido em análise.
+    expect((await setStatus(data.organization.id, { status: 'REJECTED', reason: 'Documento ilegível' })).status).toBe(409);
     expect((await setStatus('00000000-0000-4000-8000-000000000999', { status: 'ACTIVE' })).status).toBe(404);
 
     // Pedido em análise: aprovar libera as vendas.
@@ -864,5 +871,109 @@ describe('administração da plataforma', () => {
     expect(parsePeriod(undefined, undefined, now)).toMatchObject({ fromDay: '2026-11-01', toDay: '2026-11-11' });
     // Intervalo invertido volta ao padrão em vez de falhar.
     expect(parsePeriod('2026-11-30', '2026-11-01', now)).toMatchObject({ fromDay: '2026-11-01', toDay: '2026-11-11' });
+  });
+});
+
+describe('cadastro de organizador pelo site', () => {
+  const form = { name: 'Atlética Nova', type: 'ATHLETIC', document: '11.222.333/0001-81', city: 'Campinas', state: 'SP', contactName: 'Maria Souza', contactPhone: '(19) 99876-5432' };
+  function sendRequest(body: Record<string, unknown>) {
+    return requestOrganizer(new NextRequest('http://localhost/api/organizacoes/pedidos', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' }, body: JSON.stringify(body) }));
+  }
+  function setStatus(organizationId: string, body: Record<string, unknown>) {
+    return changeOrganization(new NextRequest('http://localhost/api/admin/organizacoes/' + organizationId, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: organizationId }) });
+  }
+  const currentUser = (platformAdmin = false) => prisma.user.create({ data: { authId: 'auth-current', email: 'solicitante@example.test', name: 'Solicitante', cpf: '52998224725', role: 'BUYER', platformAdmin } });
+  async function requestFor(userId: string) {
+    const { requestOrganization } = await import('@/services/organizer-request.service');
+    return requestOrganization(await prisma.user.findUniqueOrThrow({ where: { id: userId } }), form);
+  }
+
+  it('deveRegistrarPedidoEmAnaliseSemDarAcessoAntesDaAprovacao', async () => {
+    const user = await currentUser();
+    expect((await sendRequest({ ...form, document: '111.111.111-11' })).status).toBe(400);
+    const created = await sendRequest(form);
+    expect(created.status).toBe(201);
+    const { organization } = await created.json();
+    expect(await prisma.organization.findUniqueOrThrow({ where: { id: organization.id } })).toMatchObject({
+      name: 'Atlética Nova', type: 'ATHLETIC', status: 'PENDING', document: '11222333000181', city: 'Campinas', state: 'SP',
+      contactName: 'Maria Souza', contactPhone: '19998765432', requestedById: user.id,
+    });
+    // Ainda não é organizador: nenhum vínculo, mesmo papel.
+    expect(await prisma.organizationMember.count({ where: { organizationId: organization.id } })).toBe(0);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe('BUYER');
+
+    // Um pedido em análise por vez, mesmo com envios simultâneos.
+    const again = await sendRequest(form);
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: 'REQUEST_PENDING' });
+    expect(await prisma.organization.count({ where: { requestedById: user.id } })).toBe(1);
+
+    const html = renderToStaticMarkup(await SellTicketsPage());
+    expect(html).toContain('Atlética Nova');
+    expect(html).toContain('Em análise');
+    expect(html).toContain('já tem um pedido em análise');
+  });
+
+  it('deveAceitarSoUmPedidoQuandoChegamDoisAoMesmoTempo', async () => {
+    const user = await currentUser();
+    const results = await Promise.allSettled([requestFor(user.id), requestFor(user.id)]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: { status: 409, code: 'REQUEST_PENDING' } });
+  });
+
+  it('deveTornarOSolicitanteDonoAoAprovarEAvisarPorEmail', async () => {
+    const user = await currentUser();
+    const admin = await buyer(5);
+    await prisma.user.update({ where: { id: admin.id }, data: { platformAdmin: true } });
+    const organization = await requestFor(user.id);
+
+    expect(await changeOrganizationStatus(admin.id, organization.id, 'ACTIVE', '', now)).toEqual({ from: 'PENDING', to: 'ACTIVE' });
+    expect(await prisma.organizationMember.findUniqueOrThrow({ where: { organizationId_userId: { organizationId: organization.id, userId: user.id } } })).toMatchObject({ role: 'ORGANIZER' });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe('ORGANIZER');
+    expect(await prisma.organizationStatusChange.findFirstOrThrow({ where: { organizationId: organization.id } })).toMatchObject({ fromStatus: 'PENDING', toStatus: 'ACTIVE', changedById: admin.id });
+
+    const delivery = await prisma.emailDelivery.findFirstOrThrow({ where: { organizationId: organization.id } });
+    expect(delivery).toMatchObject({ to: 'solicitante@example.test', reason: 'ORGANIZATION_APPROVED', status: 'SENT', ticketId: null, attempts: 1 });
+    expect(email.sendOrganizationEmail).toHaveBeenCalledWith('solicitante@example.test',
+      expect.objectContaining({ recipientName: 'Solicitante', organizationName: 'Atlética Nova', approved: true, actionUrl: expect.stringMatching(/\/painel$/) }),
+      { idempotencyKey: 'organization-email-' + delivery.id });
+
+    const html = renderToStaticMarkup(await SellTicketsPage());
+    expect(html).toContain('Aprovado');
+    expect(html).toContain('Abrir a Gestão');
+  });
+
+  it('deveRecusarComMotivoPorEmailEPermitirNovoPedido', async () => {
+    await currentUser(true);
+    const requester = await buyer(7);
+    const organization = await requestFor(requester.id);
+
+    expect((await setStatus(organization.id, { status: 'REJECTED' })).status).toBe(400);
+    email.sendOrganizationEmail.mockRejectedValueOnce(Object.assign(new Error('rate_limit_exceeded (429)'), { retryable: true }));
+    const rejected = await setStatus(organization.id, { status: 'REJECTED', reason: 'CNPJ não confere com o nome informado' });
+    expect(rejected.status).toBe(200);
+    expect((await prisma.organization.findUniqueOrThrow({ where: { id: organization.id } })).status).toBe('REJECTED');
+    expect(await prisma.organizationMember.count({ where: { organizationId: organization.id } })).toBe(0);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: requester.id } })).role).toBe('BUYER');
+
+    // O provedor falhou: o aviso continua na fila e sai na próxima tentativa.
+    expect(await prisma.emailDelivery.findFirstOrThrow({ where: { organizationId: organization.id } })).toMatchObject({ status: 'PENDING', attempts: 1, reason: 'ORGANIZATION_REJECTED', to: requester.email });
+    expect(await processDueEmails(10, new Date(now.getTime() + 2 * 60_000))).toMatchObject({ SENT: 1 });
+    expect(email.sendOrganizationEmail).toHaveBeenLastCalledWith(requester.email,
+      expect.objectContaining({ approved: false, reason: 'CNPJ não confere com o nome informado', actionUrl: expect.stringMatching(/\/quero-vender$/) }), expect.anything());
+
+    // Recusado não volta; o solicitante manda outro pedido.
+    expect((await setStatus(organization.id, { status: 'ACTIVE' })).status).toBe(409);
+    expect((await requestFor(requester.id)).status).toBe('PENDING');
+  });
+
+  it('deveManterPedidoEmAnaliseForaDasVendas', async () => {
+    const user = await currentUser();
+    const organization = await requestFor(user.id);
+    // Mesmo que alguém crie um evento nela por fora, a organização em análise não vende.
+    const event = await prisma.event.create({ data: { slug: 'evento-pedido', title: 'Evento do Pedido', venue: 'Local', date: new Date('2026-12-20T12:00:00Z'), status: 'PUBLISHED', organizerId: user.id, organizationId: organization.id } });
+    const batch = await prisma.batch.create({ data: { eventId: event.id, name: 'Pista', price: 30, totalQty: 10 } });
+    await expect(checkout(user, order(batch.id), key(), null, now)).rejects.toMatchObject({ code: 'ORGANIZATION_INACTIVE' });
+    expect((await getPublishedEvents()).map(item => item.id)).not.toContain(event.id);
   });
 });

@@ -9,7 +9,7 @@ process.loadEnvFile(".env");
 const state = JSON.parse(fs.readFileSync("supabase/.temp/e2e-state.json", "utf8"));
 if (state.phase !== "pronto" || new URL(state.databaseUrl).pathname !== "/ticket_engine_e2e" || state.appUrl !== "http://localhost:3101") throw new Error("Inicie o servidor E2E descartável antes desta suíte.");
 const prisma = new PrismaClient({ datasources: { db: { url: state.databaseUrl } } });
-const [buyer, organizer, staff, otherOrganizer, platformAdmin] = state.actors;
+const [buyer, organizer, staff, otherOrganizer, platformAdmin, requester] = state.actors;
 const sessions = new Map(), cases = [];
 
 before(async () => {
@@ -320,4 +320,35 @@ test("deveRestringirAdministracaoEBloquearVendasDaOrganizacaoSuspensa", async ()
   }
   const reopened = await purchase(order(batch));
   assert.ok([200, 202].includes(reopened.status), JSON.stringify(reopened.data));
+});
+
+test("deveCadastrarOrganizadorPeloSiteETornarSolicitanteDonoAoAprovar", async () => {
+  const form = { name: "Produtora QA " + randomUUID().slice(0, 6), type: "PRODUCER", document: "11.222.333/0001-81", city: "São Paulo", state: "SP", contactName: "Solicitante QA", contactPhone: "(11) 98765-4321" };
+  const path = "/api/organizacoes/pedidos";
+  assert.equal((await api(null, path, "POST", form)).status, 401);
+  assert.equal((await api(requester, path, "POST", form, { Origin: "https://outro-site.test" })).status, 403);
+  assert.equal((await api(requester, path, "POST", { ...form, document: "123" })).status, 400);
+  const created = await api(requester, path, "POST", form);
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const organizationId = created.data.organization.id;
+  try {
+    assert.equal(created.data.organization.status, "PENDING");
+    assert.equal((await api(requester, path, "POST", form)).status, 409);
+    assert.equal(await prisma.organizationMember.count({ where: { organizationId } }), 0);
+    // Só o administrador decide o pedido.
+    const decide = "/api/admin/organizacoes/" + organizationId;
+    for (const actor of [requester, organizer]) assert.equal((await api(actor, decide, "PATCH", { status: "ACTIVE" })).status, 404);
+    const approved = await api(platformAdmin, decide, "PATCH", { status: "ACTIVE" });
+    assert.equal(approved.status, 200, JSON.stringify(approved.data));
+    assert.equal((await prisma.organizationMember.findUniqueOrThrow({ where: { organizationId_userId: { organizationId, userId: requester.id } } })).role, "ORGANIZER");
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: requester.id } })).role, "ORGANIZER");
+    // Sem Resend configurado aqui, o aviso fica na fila para nova tentativa em vez de se perder.
+    const delivery = await prisma.emailDelivery.findFirstOrThrow({ where: { organizationId } });
+    assert.equal(delivery.reason, "ORGANIZATION_APPROVED");
+    assert.equal(delivery.to, requester.email);
+    assert.equal(delivery.status, "PENDING");
+  } finally {
+    await prisma.organization.delete({ where: { id: organizationId } });
+    await prisma.user.update({ where: { id: requester.id }, data: { role: "BUYER" } });
+  }
 });

@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, CircleHelp, Home, LayoutDashboard, ScanLine, Search, ShieldCheck, Ticket, TicketCheck, UserRound, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, CircleHelp, Home, LayoutDashboard, ScanLine, Search, ShieldCheck, Store, Ticket, TicketCheck, UserRound, X, type LucideIcon } from "lucide-react";
 import { getCurrentUser } from "@/services/user.service";
 import { isActiveLink, navigationForRole, searchLinksForRole, type NavigationIcon } from "@/lib/navigation";
 import { siteConfig } from "@/config/site";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type User = Awaited<ReturnType<typeof getCurrentUser>>;
-const icons: Record<NavigationIcon, LucideIcon> = { home: Home, manage: LayoutDashboard, gate: ScanLine, tickets: TicketCheck, admin: ShieldCheck, help: CircleHelp };
+const icons: Record<NavigationIcon, LucideIcon> = { home: Home, manage: LayoutDashboard, gate: ScanLine, tickets: TicketCheck, admin: ShieldCheck, sell: Store, help: CircleHelp };
 const authPaths =["/login", "/cadastro", "/recuperar-senha", "/atualizar-senha", "/completar-perfil"];
 
 export function AppNavigation() {

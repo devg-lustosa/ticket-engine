@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 import { apiAs, control, expectNoHorizontalOverflow, login, restoreCatalog, state } from "./helpers";
 
 for (const profile of [
-  { name: "comprador", actor: 0, home: "/eventos", links: ["Início", "Meus ingressos", "Ajuda"] },
+  { name: "comprador", actor: 0, home: "/eventos", links: ["Início", "Meus ingressos", "Quero vender ingressos", "Ajuda"] },
   { name: "organizador", actor: 1, home: "/eventos", links: ["Início", "Gestão", "Portaria", "Meus ingressos", "Ajuda"] },
-  { name: "portaria", actor: 2, home: "/portaria", links: ["Início", "Portaria", "Meus ingressos", "Ajuda"] },
+  { name: "portaria", actor: 2, home: "/portaria", links: ["Início", "Portaria", "Meus ingressos", "Quero vender ingressos", "Ajuda"] },
 ]) {
   test("deve abrir o início e os botões do " + profile.name, async ({ page }) => {
     await login(page, profile.actor, profile.home);
@@ -223,4 +223,64 @@ test("deve aprovar e suspender organizações somente pela administração da pl
       await expect(row).toContainText("Ativa");
     }
   }
+});
+
+test("deve pedir a conta de organizador pelo site e receber a decisão da administração", async ({ page }) => {
+  const name = "Produtora QA " + state.runId;
+  async function sendRequest() {
+    await page.getByLabel("Nome da organização").fill(name);
+    await page.getByLabel("Tipo").selectOption({ label: "Produtor de eventos" });
+    await page.getByLabel("CPF ou CNPJ").fill("11.222.333/0001-81");
+    await page.getByLabel("Cidade").fill("São Paulo");
+    await page.getByLabel("Estado (UF)").selectOption("SP");
+    await page.getByLabel("Telefone/WhatsApp").fill("(11) 98765-4321");
+    await page.getByRole("button", { name: "Enviar pedido" }).click();
+    await expect(page.getByRole("list", { name: "Seus pedidos" }).getByRole("listitem").first()).toContainText("Em análise");
+  }
+  async function decide(action: "Recusar" | "Aprovar", reason?: string) {
+    await page.goto("/admin?status=PENDING");
+    const row = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name, exact: true }) });
+    await expect(row.getByLabel("Pedido de " + name)).toContainText("11.222.333/0001-81");
+    await expect(row.getByLabel("Pedido de " + name)).toContainText("(11) 98765-4321");
+    await row.getByRole("button", { name: action + " " + name }).click();
+    if (reason) {
+      await row.getByLabel(/Motivo \(recusa\)/).fill(reason);
+      await row.getByRole("button", { name: "Confirmar recusa de " + name }).click();
+    }
+    // Decidido, o pedido sai da lista dos que estão em análise.
+    await expect(row).toHaveCount(0);
+  }
+
+  await control("/requester-reset", {});
+  await login(page, 5, "/eventos");
+  await page.getByRole("navigation", { name: "Navegação principal" }).getByRole("link", { name: "Quero vender ingressos" }).click();
+  await expect(page.getByRole("heading", { name: "Quero vender ingressos", level: 1 })).toBeVisible();
+  await expect(page.getByLabel("Responsável")).toHaveValue("Solicitante QA");
+  await sendRequest();
+  await expect(page.getByRole("button", { name: "Enviar pedido" })).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+
+  await page.context().clearCookies();
+  await login(page, 4, "/eventos");
+  await decide("Recusar", "Falta o contrato social (QA)");
+
+  await page.context().clearCookies();
+  await login(page, 5, "/eventos");
+  await page.goto("/quero-vender");
+  await expect(page.getByRole("list", { name: "Seus pedidos" })).toContainText("Recusado");
+  await expect(page.getByRole("list", { name: "Seus pedidos" })).toContainText("Falta o contrato social (QA)");
+  await sendRequest();
+
+  await page.context().clearCookies();
+  await login(page, 4, "/eventos");
+  await decide("Aprovar");
+
+  await page.context().clearCookies();
+  await login(page, 5, "/eventos");
+  const navigation = page.getByRole("navigation", { name: "Navegação principal" });
+  await expect(navigation.getByRole("link", { name: "Gestão" })).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Quero vender ingressos" })).toHaveCount(0);
+  await page.goto("/quero-vender");
+  await page.getByRole("link", { name: "Abrir a Gestão" }).click();
+  await expect(page).toHaveURL(state.appUrl + "/painel");
 });

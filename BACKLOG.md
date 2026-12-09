@@ -101,10 +101,10 @@ Como produtor de eventos ou atlética, quero pedir minha conta de organizador pe
 Só é possível virar organizador por script ou sendo promovido por outro organizador.
 
 **Critérios de aceite**
-- [ ] Botão "Quero vender ingressos" leva a um formulário: nome da organização, tipo (casa, atlética, produtor), CPF ou CNPJ, cidade, responsável, telefone/WhatsApp.
-- [ ] O pedido fica com status "Em análise" e o solicitante vê esse status.
-- [ ] O administrador da plataforma aprova ou recusa (TE-03); ao aprovar, a organização é criada e o solicitante vira dono dela.
-- [ ] O solicitante recebe e-mail com o resultado.
+- [x] Botão "Quero vender ingressos" leva a um formulário: nome da organização, tipo (casa, atlética, produtor), CPF ou CNPJ, cidade, responsável, telefone/WhatsApp.
+- [x] O pedido fica com status "Em análise" e o solicitante vê esse status.
+- [x] O administrador da plataforma aprova ou recusa (TE-03); ao aprovar, a organização é criada e o solicitante vira dono dela.
+- [x] O solicitante recebe e-mail com o resultado.
 
 **Depende de:** TE-01, TE-03
 

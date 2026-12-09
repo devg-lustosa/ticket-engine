@@ -106,6 +106,13 @@ const control = http.createServer(async (request, response) => {
     if (request.url === "/snapshot") {
       response.end(JSON.stringify({ tickets: await prisma.ticket.findMany({ include: { refund: true } }), payments: await prisma.payment.findMany(), batches: await prisma.batch.findMany(), coupons: await prisma.coupon.findMany() })); return;
     }
+    if (request.url === "/requester-reset" && request.method === "POST") {
+      // Devolve o solicitante (6º ator) a comprador sem pedidos, para a jornada rodar em cada largura.
+      const requesterId = actors[5].id;
+      await prisma.organization.deleteMany({ where: { requestedById: requesterId } });
+      await prisma.user.update({ where: { id: requesterId }, data: { role: "BUYER" } });
+      response.end("{}"); return;
+    }
     if (request.url === "/cancel-ticket") {
       await prisma.ticket.update({ where: { id: body.ticketId }, data: { status: "CANCELLED" } }); response.end("{}"); return;
     }
@@ -124,13 +131,14 @@ try {
   if (new URL(runtimeEnv.DATABASE_URL).pathname !== "/ticket_engine_e2e") throw new Error("Banco E2E obrigatório.");
   execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { env: runtimeEnv, stdio: "pipe" });
   prisma = new PrismaClient({ datasources: { db: { url: runtimeEnv.DATABASE_URL } } });
-  // O último ator é administrador da plataforma sem pertencer a nenhuma organização.
-  for (const [index, role] of ["BUYER", "ORGANIZER", "STAFF", "ORGANIZER", "BUYER"].entries()) {
+  // O 5º ator é administrador da plataforma sem pertencer a nenhuma organização;
+  // o 6º só compra e pede a conta de organizador pelo site (TE-02).
+  for (const [index, role] of ["BUYER", "ORGANIZER", "STAFF", "ORGANIZER", "BUYER", "BUYER"].entries()) {
     const email = "e2e-" + runId + "-" + index + "@ticket-engine.test";
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name: "QA " + index, localE2eRun: runId } });
     if (error) throw new Error(error.code || "Falha ao criar identidade exclusiva.");
     authIds.push(data.user.id);
-    const actor = await prisma.user.create({ data: { authId: data.user.id, email, name: ["Comprador QA", "Organizador QA", "Portaria QA", "Outro Organizador QA", "Administrador QA"][index], nickname: "qa_" + runId + "_" + index, cpf: cpf(index), phone: "11987654321", birthDate: new Date("1990-01-01"), role, platformAdmin: index === 4, hideFromAttendees: true } });
+    const actor = await prisma.user.create({ data: { authId: data.user.id, email, name: ["Comprador QA", "Organizador QA", "Portaria QA", "Outro Organizador QA", "Administrador QA", "Solicitante QA"][index], nickname: "qa_" + runId + "_" + index, cpf: cpf(index), phone: "11987654321", birthDate: new Date("1990-01-01"), role, platformAdmin: index === 4, hideFromAttendees: true } });
     actors.push({ id: actor.id, authId: actor.authId, email, name: actor.name, role, cpf: actor.cpf });
   }
   // Organizador e portaria na mesma organização; o outro organizador em uma organização separada.

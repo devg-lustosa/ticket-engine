@@ -26,6 +26,7 @@ O gerenciador não inicia o Docker Desktop nem se registra como serviço do Wind
 - Porta 3000 ocupada por processo externo produz erro. Pare esse processo no terminal original. O gerenciador não assume nem encerra processos externos por PID.
 - O controle do processo usa porta dinâmica em loopback, token e identificador de execução. Estado e log ficam em `supabase/.temp/local-next-state.json` e `local-next.log`, ignorados pelo Git. Trate esses arquivos como privados.
 - `local:down` usa a parada normal do Supabase, sem `--no-backup`, e não encerra Docker Desktop ou stacks de outros projetos.
+- No Windows, "ports are not available ... 54322" com "permissões de acesso" quase sempre é a faixa de portas que o Windows reserva para Hyper-V/WSL (confira com `netsh interface ipv4 show excludedportrange protocol=tcp`). Num PowerShell como administrador, `net stop winnat` e depois `net start winnat` costumam liberar a faixa. Isso reinicia a rede NAT do Docker e do WSL.
 
 O ciclo de subida, reutilização, parada e nova subida preservou 12 usuários, 13 eventos, 321 ingressos, 201 pagamentos e o conteúdo do `.env` desta máquina. São dados sintéticos já existentes, não conteúdo exigido para um clone novo.
 
@@ -33,7 +34,7 @@ O ciclo de subida, reutilização, parada e nova subida preservou 12 usuários, 
 
 Com `local:up` pronto, instale Chromium uma vez com `npx playwright install chromium` e execute `npm run test:browser`. Para um caso específico: `npm run test:browser -- --project=desktop --grep 'limpar o formulário'`.
 
-O comando cria PostgreSQL descartável e quatro identidades exclusivas no Supabase Auth local. Compila produção em `.next-e2e`, inicia a aplicação em `3101`, roda a suíte HTTP e depois Playwright. Usa cookies e Auth reais; simula apenas Asaas, sem envio de e-mail externo. Não aponta as escritas para o banco da porta 54322.
+O comando cria PostgreSQL descartável e seis identidades exclusivas no Supabase Auth local (comprador, organizador, portaria, outro organizador, administrador da plataforma e solicitante de conta de organizador). Compila produção em `.next-e2e`, inicia a aplicação em `3101`, roda a suíte HTTP e depois Playwright. Usa cookies e Auth reais; simula apenas Asaas, sem envio de e-mail externo. Não aponta as escritas para o banco da porta 54322.
 
 O controle de fixtures em `3102` exige token e identificador da execução. O simulador Asaas ocupa `3103`. As três portas precisam estar livres. Ao concluir ou falhar um teste, o comando aguarda a parada do servidor e a remoção do banco e das identidades próprias. Se o host for encerrado à força, confira `supabase/.temp/e2e-state.json`. Use `npm run test:e2e:stop` se o controle ainda responder; caso contrário, a limpeza exige inspeção dos recursos exclusivos do run. Esse arquivo não é uma autorização para matar outro processo.
 

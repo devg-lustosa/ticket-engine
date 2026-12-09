@@ -4,9 +4,9 @@ import type { OrganizationStatus } from "@prisma/client";
 import { ApiError, apiError, assertSameOrigin, jsonBody, uuid } from "@/lib/api";
 import { changeOrganizationStatus, requirePlatformAdmin } from "@/services/platform.service";
 
-const TARGETS: OrganizationStatus[] = ["ACTIVE", "SUSPENDED"];
+const TARGETS: OrganizationStatus[] = ["ACTIVE", "SUSPENDED", "REJECTED"];
 
-/** Aprova, suspende ou reativa uma organização. Só o administrador da plataforma. */
+/** Aprova, recusa, suspende ou reativa uma organização. Só o administrador da plataforma. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     assertSameOrigin(request);

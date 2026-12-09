@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type EmailReason } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ApiError } from "@/lib/api";
-import { sendTicketEmail, type EmailSendError } from "@/services/email.service";
+import { sendOrganizationEmail, sendTicketEmail, type EmailSendError } from "@/services/email.service";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -14,16 +14,23 @@ const LOCK_MS = 2 * 60_000;
 /** Reenvios manuais por ingresso a cada hora. */
 export const RESEND_LIMIT_PER_HOUR = 3;
 
-const INTRO: Record<EmailReason, (event: string) => string> = {
+type TicketReason = "PURCHASE" | "COURTESY" | "TRANSFER" | "RESEND";
+export type OrganizationReason = Extract<EmailReason, "ORGANIZATION_APPROVED" | "ORGANIZATION_REJECTED">;
+
+const INTRO: Record<TicketReason, (event: string) => string> = {
   PURCHASE: event => `Seu pagamento foi aprovado e seu ingresso para ${event} já está disponível.`,
   COURTESY: event => `Você recebeu uma cortesia para ${event}. Seu ingresso já está disponível.`,
   TRANSFER: event => `Um ingresso para ${event} foi transferido para você.`,
   RESEND: event => `Aqui está novamente o seu ingresso para ${event}.`,
 };
 
+function siteUrl() {
+  return (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/+$/, "");
+}
+
 const eventDateFormat = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "long", timeStyle: "short" });
 
-export type EmailRequest = { ticketId: string; to: string; qrHash: string; reason: EmailReason };
+export type EmailRequest = { ticketId: string; to: string; qrHash: string; reason: TicketReason };
 
 /**
  * Grava pedidos de envio. Chame dentro da mesma transação que libera ou altera o ingresso:
@@ -35,6 +42,41 @@ export async function enqueueTicketEmails(db: Db, requests: EmailRequest[], now 
   const rows = requests.map(request => ({ id: randomUUID(), ...request, nextAttemptAt: now, createdAt: now }));
   await db.emailDelivery.createMany({ data: rows });
   return rows.map(row => row.id);
+}
+
+/** Resultado do pedido de organizador. Chame na transação que aprova ou recusa. */
+export async function enqueueOrganizationEmail(db: Db, request: { organizationId: string; to: string; reason: OrganizationReason }, now = new Date()) {
+  const id = randomUUID();
+  await db.emailDelivery.create({ data: { id, ...request, nextAttemptAt: now, createdAt: now } });
+  return id;
+}
+
+/** Monta e envia o e-mail do envio reservado. "SKIPPED" quando não deve mais sair. */
+async function send(id: string) {
+  const delivery = await prisma.emailDelivery.findUniqueOrThrow({ where: { id }, include: {
+    ticket: { include: { batch: { include: { event: true } } } },
+    organization: { select: { name: true, requestedBy: { select: { name: true } },
+      statusChanges: { where: { toStatus: "REJECTED" }, orderBy: { createdAt: "desc" }, take: 1, select: { reason: true } } } },
+  } });
+  if (delivery.organization) {
+    const { organization } = delivery;
+    const approved = delivery.reason === "ORGANIZATION_APPROVED";
+    return sendOrganizationEmail(delivery.to, {
+      recipientName: organization.requestedBy?.name ?? "organizador", organizationName: organization.name, approved,
+      reason: approved ? null : organization.statusChanges[0]?.reason ?? null,
+      actionUrl: siteUrl() + (approved ? "/painel" : "/quero-vender"),
+    }, { idempotencyKey: "organization-email-" + delivery.id });
+  }
+  const { ticket } = delivery;
+  // Um QR trocado (transferência) ou ingresso cancelado/usado não deve sair por e-mail.
+  if (!ticket) return { skipped: "Ingresso removido." };
+  const stale = ticket.status !== "ACTIVE" ? "Ingresso não está ativo." : ticket.qrHash !== delivery.qrHash ? "QR substituído antes do envio." : null;
+  if (stale) return { skipped: stale };
+  return sendTicketEmail(delivery.to, {
+    participantName: ticket.participantName, eventName: ticket.batch.event.title,
+    eventDate: eventDateFormat.format(ticket.batch.event.date), venue: ticket.batch.event.venue,
+    qrHash: ticket.qrHash, shortCode: ticket.id.slice(0, 8).toUpperCase(), intro: INTRO[delivery.reason as TicketReason](ticket.batch.event.title),
+  }, { idempotencyKey: "ticket-email-" + delivery.id });
 }
 
 /** Reserva envios devidos (ou os indicados) sem disputar com outro processo. Cada reserva conta uma tentativa. */
@@ -53,20 +95,12 @@ async function claim(ids: string[] | null, limit: number, now: Date) {
 }
 
 async function deliver(id: string, attempts: number, now: Date) {
-  const delivery = await prisma.emailDelivery.findUniqueOrThrow({ where: { id }, include: { ticket: { include: { batch: { include: { event: true } } } } } });
-  const { ticket } = delivery;
-  // Um QR trocado (transferência) ou ingresso cancelado/usado não deve sair por e-mail.
-  const stale = ticket.status !== "ACTIVE" ? "Ingresso não está ativo." : ticket.qrHash !== delivery.qrHash ? "QR substituído antes do envio." : null;
-  if (stale) {
-    await prisma.emailDelivery.updateMany({ where: { id, status: "PENDING" }, data: { status: "SKIPPED", lastError: stale, lockedUntil: null } });
-    return "SKIPPED" as const;
-  }
   try {
-    const result = await sendTicketEmail(delivery.to, {
-      participantName: ticket.participantName, eventName: ticket.batch.event.title,
-      eventDate: eventDateFormat.format(ticket.batch.event.date), venue: ticket.batch.event.venue,
-      qrHash: ticket.qrHash, shortCode: ticket.id.slice(0, 8).toUpperCase(), intro: INTRO[delivery.reason](ticket.batch.event.title),
-    }, { idempotencyKey: "ticket-email-" + delivery.id });
+    const result = await send(id);
+    if (result && "skipped" in result) {
+      await prisma.emailDelivery.updateMany({ where: { id, status: "PENDING" }, data: { status: "SKIPPED", lastError: result.skipped, lockedUntil: null } });
+      return "SKIPPED" as const;
+    }
     await prisma.emailDelivery.updateMany({ where: { id, status: "PENDING" }, data: { status: "SENT", sentAt: now, providerId: result?.id ?? null, lockedUntil: null, lastError: null } });
     return "SENT" as const;
   } catch (error) {

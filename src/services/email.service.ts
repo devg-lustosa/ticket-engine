@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import TicketEmail from "@/emails/TicketEmail";
+import OrganizationDecisionEmail, { type OrganizationDecisionEmailProps } from "@/emails/OrganizationDecisionEmail";
 import { render } from "@react-email/render";
 import QRCode from "qrcode";
 
@@ -30,6 +31,32 @@ export type TicketEmailData = {
   shortCode?: string;
 };
 
+/** Erros do Resend: 4xx (menos 408 e 429) não melhora com nova tentativa. */
+function providerError(error: { name: string; statusCode?: number | null }) {
+  const status = error.statusCode ?? null;
+  const permanent = status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
+  return new EmailSendError(`${error.name}${status ? ` (${status})` : ""}`, !permanent);
+}
+
+/** Resultado do pedido de cadastro de organizador (TE-02). */
+export async function sendOrganizationEmail(to: string, data: OrganizationDecisionEmailProps, options: { idempotencyKey?: string } = {}): Promise<{ id: string | null }> {
+  if (!process.env.RESEND_API_KEY) throw new EmailSendError("RESEND_API_KEY não configurada.", true);
+  const html = await render(OrganizationDecisionEmail(data) as React.ReactElement);
+  let result;
+  try {
+    result = await resend.emails.send({
+      from: emailSender(),
+      to: [to],
+      subject: data.approved ? `${data.organizationName} foi aprovada na Ticket Engine` : `Resposta ao pedido de ${data.organizationName}`,
+      html,
+    }, options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined);
+  } catch (error) {
+    throw new EmailSendError(error instanceof Error ? error.name : "UnknownError", true);
+  }
+  if (result.error) throw providerError(result.error as { name: string; statusCode?: number | null });
+  return { id: result.data?.id ?? null };
+}
+
 export async function sendTicketEmail(to: string, ticketData: TicketEmailData, options: { idempotencyKey?: string } = {}): Promise<{ id: string | null }> {
   if (!process.env.RESEND_API_KEY) throw new EmailSendError("RESEND_API_KEY não configurada.", true);
 
@@ -50,11 +77,7 @@ export async function sendTicketEmail(to: string, ticketData: TicketEmailData, o
     throw new EmailSendError(error instanceof Error ? error.name : "UnknownError", true);
   }
 
-  if (result.error) {
-    const status = (result.error as { statusCode?: number | null }).statusCode ?? null;
-    // 4xx (menos 408 e 429) não melhora com nova tentativa: endereço ou remetente recusado.
-    const permanent = status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
-    throw new EmailSendError(`${result.error.name}${status ? ` (${status})` : ""}`, !permanent);
-  }
+  // Endereço ou remetente recusado não melhora com nova tentativa.
+  if (result.error) throw providerError(result.error as { name: string; statusCode?: number | null });
   return { id: result.data?.id ?? null };
 }

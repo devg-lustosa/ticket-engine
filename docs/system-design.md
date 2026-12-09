@@ -65,8 +65,10 @@ erDiagram
   PAYMENT ||--o{ REFUND : registra
   TICKET ||--o| REFUND : estorna
   TICKET ||--o{ EMAIL_DELIVERY : envia
+  ORGANIZATION ||--o{ EMAIL_DELIVERY : avisa
   ORGANIZATION ||--o{ ORGANIZATION_STATUS_CHANGE : historico
   USER ||--o{ ORGANIZATION_STATUS_CHANGE : decide
+  USER o|--o{ ORGANIZATION : solicita
 ```
 
 `Organization` é o cliente da plataforma: casa (`HOUSE`), atlética (`ATHLETIC`) ou produtor (`PRODUCER`). Cada evento tem `organizationId` obrigatório; `organizerId` só registra quem criou. `OrganizationMember` liga um usuário a uma ou mais organizações com papel `ORGANIZER` ou `STAFF` (uma restrição no banco recusa `BUYER`). Os vínculos decidem o acesso: o organizador administra eventos, cupons, cortesias, borderô e equipe das organizações em que é `ORGANIZER`; a portaria só lista, sincroniza e valida eventos das organizações em que a pessoa é membro. `User.role` virou um resumo para menus, recalculado por `syncUserRole` a cada mudança de equipe (organizador > porteiro > comprador). A migração `20261208000100_organizations` cria a "Organização padrão" e coloca nela os eventos e a equipe já existentes; em banco vazio ela não cria nada.
@@ -120,7 +122,7 @@ Asaas: [Pix](https://docs.asaas.com/docs/cobrancas-via-pix), [exclusão de cobra
 
 `User.platformAdmin` marca o administrador da plataforma. É separado de `User.role` e dos vínculos de organização: não aparece em nenhuma tela de equipe e só é concedido por script com acesso ao banco (`node --env-file=.env scripts/platform-admin.mjs grant <email>`; também `list` e `revoke`). A pessoa precisa ter entrado na plataforma ao menos uma vez.
 
-`Organization.status` é `PENDING` (em análise), `ACTIVE` ou `SUSPENDED`. Organizações já existentes ficaram `ACTIVE`. O administrador aprova (`PENDING → ACTIVE`), recusa ou suspende (`→ SUSPENDED`, com motivo obrigatório) e reativa (`SUSPENDED → ACTIVE`) em `/admin`, pela rota `PATCH /api/admin/organizacoes/[id]`. Cada mudança trava a organização e grava quem, quando, de qual situação para qual e o motivo em `OrganizationStatusChange`.
+`Organization.status` é `PENDING` (em análise), `ACTIVE`, `SUSPENDED` ou `REJECTED` (pedido recusado). Organizações já existentes ficaram `ACTIVE`. Em `/admin`, pela rota `PATCH /api/admin/organizacoes/[id]`, o administrador aprova (`PENDING → ACTIVE`), recusa (`PENDING → REJECTED`), suspende (`ACTIVE → SUSPENDED`) e reativa (`SUSPENDED → ACTIVE`). Recusar e suspender exigem motivo. Um pedido recusado não volta: o solicitante envia outro. Cada mudança trava a organização e grava quem, quando, de qual situação para qual e o motivo em `OrganizationStatusChange`.
 
 Organização que não está `ACTIVE`:
 
@@ -131,9 +133,20 @@ Organização que não está `ACTIVE`:
 
 `/admin` lista as organizações com equipe, eventos, situação e último motivo, e filtra por situação e período. Vendido, ingressos (pagos e cortesias) e comissão por organização usam a mesma consulta e o mesmo rateio do painel e do borderô, filtrados pela data do pagamento em dias de Brasília. A comissão é uma estimativa de 10% das vendas líquidas de estornos até a taxa por contrato (TE-04). Quem não é administrador recebe 404 na página e na API; sem sessão, a página leva ao login e a API responde 401.
 
-## E-mail do ingresso
+## Cadastro de organizador pelo site
 
-Cada envio é uma linha em `EmailDelivery` (tabela `email_deliveries`), gravada na mesma transação que ativa o ingresso (compra), emite a cortesia ou troca o titular (transferência). Se o processo cair depois do commit, o pedido continua na fila. O motivo (`PURCHASE`, `COURTESY`, `TRANSFER`, `RESEND`) escolhe a frase de abertura do e-mail.
+O botão "Quero vender ingressos" aparece na barra para quem ainda não é organizador. O organizador encontra "Nova organização" na busca. Os dois levam a `/quero-vender`. Sem sessão, a página explica o processo e pede login. Com sessão, mostra os pedidos da pessoa com a situação e o motivo da recusa, além do formulário: nome, tipo, CPF ou CNPJ, cidade, UF, responsável e telefone/WhatsApp.
+
+- `POST /api/organizacoes/pedidos` ([organizer-request.service.ts](../src/services/organizer-request.service.ts)) valida os dígitos do CPF/CNPJ e o telefone com DDD, e grava só dígitos. O pedido vira uma `Organization` `PENDING`, com os dados do formulário e `requestedById`.
+- Até a aprovação, o solicitante não é membro: não vê a Gestão e a organização não vende.
+- O usuário é travado na transação, então só um pedido em análise por pessoa, mesmo com envios simultâneos. O segundo recebe 409 `REQUEST_PENDING`.
+- Na aprovação, a mesma transação cria o vínculo `ORGANIZER` do solicitante e recalcula `User.role`. Ele passa a ver Gestão e Portaria. A recusa não cria vínculo.
+- Aprovar ou recusar um pedido também grava, na mesma transação, o e-mail com o resultado (`ORGANIZATION_APPROVED` ou `ORGANIZATION_REJECTED`) na fila descrita abaixo. A recusa leva o motivo. Organizações criadas por script não têm solicitante e não geram e-mail.
+- Em `/admin`, o pedido mostra quem pediu, documento, cidade, responsável e telefone (com link de WhatsApp). Esses dados só aparecem para o administrador.
+
+## E-mails da fila
+
+Cada envio é uma linha em `EmailDelivery` (tabela `email_deliveries`), gravada na mesma transação que ativa o ingresso (compra), emite a cortesia, troca o titular (transferência) ou decide o pedido de organização. Se o processo cair depois do commit, o pedido continua na fila. Uma restrição no banco exige ingresso com `qrHash` ou organização. O motivo (`PURCHASE`, `COURTESY`, `TRANSFER`, `RESEND`, `ORGANIZATION_APPROVED`, `ORGANIZATION_REJECTED`) escolhe o modelo e a frase de abertura do e-mail. Envios de organização usam `idempotencyKey` = `organization-email-<id>`. As regras abaixo de novas tentativas, trava e agendador valem para os dois tipos. As de QR e reenvio valem só para ingressos.
 
 - Logo após o commit, a própria requisição tenta enviar e aproveita para processar até cinco tentativas atrasadas. O agendador chama `GET /api/cron/emails` com `Authorization: Bearer <CRON_SECRET>` (16+ caracteres; sem segredo a rota responde 404) e processa até cinquenta por chamada.
 - A reserva usa `FOR UPDATE SKIP LOCKED` e uma trava de dois minutos, então agendadores simultâneos não enviam o mesmo pedido duas vezes. O Resend recebe `idempotencyKey` = `ticket-email-<id>`, o que cobre um processo que caia entre o envio e a gravação do resultado.
@@ -186,7 +199,7 @@ Migrations são aditivas. Banco vazio recebe baseline e expansão por `migrate d
 ## Fronteiras e limites
 
 - Eventos e equipe são isolados por organização: um organizador de outra organização recebe 404 nos eventos e 403 na equipe, e o porteiro recebe 404 para eventos e ingressos de outra organização. Mudanças de equipe travam a organização e revalidam quem age, então remoções simultâneas não deixam a organização sem organizador.
-- Ainda não há cadastro de organização pelo site (TE-02) nem papéis finos por evento (TE-23). Novas organizações só nascem por seed ou script; a TE-02 deve criá-las como `PENDING` para passar pela aprovação. A carteira Asaas continua no usuário criador do evento até a TE-06. A página pública do evento ainda mostra o nome de quem criou, não o da organização.
+- Ainda não há papéis finos por evento (TE-23). O pedido de organizador não confere CNPJ em base externa (Receita) nem verifica o telefone: a conferência é manual, na aprovação. A carteira Asaas continua no usuário criador do evento até a TE-06. A página pública do evento ainda mostra o nome de quem criou, não o da organização.
 - O QR do e-mail é gerado como PNG no servidor e enviado como anexo inline por CID; não usa um gerador público externo. A conta do comprador continua sendo a fonte do ingresso.
 - Sem agendador chamando `/api/cron/emails`, uma tentativa atrasada só anda quando outra compra, cortesia, transferência ou reenvio acontece. O agendador depende da hospedagem (TE-10). Entrega em Gmail, Outlook e celular ainda não foi testada; exige o domínio verificado. Cortesias emitidas antes da fila não têm o e-mail do convidado registrado: o reenvio pelo organizador vai para o e-mail da conta dona do ingresso.
 - Falhas internas retornam mensagem genérica e não serializam erros Axios com headers e cartão. Isso não substitui política de retenção, monitoramento e revisão dos demais endpoints.
