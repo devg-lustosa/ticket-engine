@@ -92,6 +92,7 @@ export default function CadastroPage() {
                   type="text"
                   autoComplete="name"
                   required
+                  defaultValue={state?.values?.name}
                   placeholder="João da Silva"
                   className="w-full rounded-xl border border-border bg-muted px-4 py-2.5 text-sm text-foreground placeholder:text-muted-fg outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
                 />
@@ -108,6 +109,7 @@ export default function CadastroPage() {
                   type="text"
                   autoComplete="off"
                   required
+                  defaultValue={state?.values?.cpf}
                   placeholder="000.000.000-00"
                   maxLength={14}
                   onChange={(e) => { e.target.value = formatCPF(e.target.value) }}
@@ -126,6 +128,7 @@ export default function CadastroPage() {
                   type="email"
                   autoComplete="email"
                   required
+                  defaultValue={state?.values?.email}
                   placeholder="voce@email.com"
                   className="w-full rounded-xl border border-border bg-muted px-4 py-2.5 text-sm text-foreground placeholder:text-muted-fg outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
                 />

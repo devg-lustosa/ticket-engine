@@ -83,6 +83,7 @@ export default function LoginPage() {
                   type="email"
                   autoComplete="email"
                   required
+                  defaultValue={state?.values?.email}
                   placeholder="voce@email.com"
                   className="w-full rounded-xl border border-border bg-muted px-4 py-2.5 text-sm text-foreground placeholder:text-muted-fg outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
                 />

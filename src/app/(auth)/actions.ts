@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { isValidCPF } from "@/lib/cpf";
+import { authErrorMessage } from "@/lib/auth-errors";
 
 export async function login(_prevState: unknown, formData: FormData) {
   const supabase = await createClient();
@@ -15,8 +16,9 @@ export async function login(_prevState: unknown, formData: FormData) {
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
-    // Retorna o erro para ser exibido na UI via useActionState
-    return { error: error.message };
+    // Retorna o erro para ser exibido na UI via useActionState.
+    // O React limpa o formulário depois da ação: devolvemos o e-mail para não precisar digitar de novo.
+    return { error: authErrorMessage(error), values: { email } };
   }
 
   // Sincronização preguiçosa (Lazy sync) para contas que foram criadas
@@ -52,17 +54,20 @@ export async function signup(_prevState: unknown, formData: FormData) {
   const confirmPassword = formData.get("confirmPassword") as string;
   const name            = formData.get("name") as string;
   const cpf             = formData.get("cpf") as string;
+  // O React limpa o formulário depois da ação. Em caso de erro, devolvemos o que foi digitado
+  // (nunca as senhas) para a pessoa corrigir só o campo errado.
+  const values = { name, cpf, email };
 
   if (password !== confirmPassword) {
-    return { error: "As senhas não coincidem." };
+    return { error: "As senhas não coincidem.", values };
   }
 
   if (!cpf) {
-    return { error: "CPF é obrigatório." };
+    return { error: "CPF é obrigatório.", values };
   }
 
   if (!isValidCPF(cpf)) {
-    return { error: "CPF inválido. Por favor, insira um CPF válido." };
+    return { error: "CPF inválido. Por favor, insira um CPF válido.", values };
   }
 
   const { data, error } = await supabase.auth.signUp({
@@ -78,7 +83,7 @@ export async function signup(_prevState: unknown, formData: FormData) {
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: authErrorMessage(error), values };
   }
 
   // Cria o usuário imediatamente no Prisma após o cadastro no Supabase
@@ -122,7 +127,7 @@ export async function resetPassword(_prevState: unknown, formData: FormData) {
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: authErrorMessage(error), values: { email } };
   }
 
   return { success: "E-mail de recuperação enviado! Verifique sua caixa de entrada." };
@@ -135,7 +140,7 @@ export async function updatePassword(_prevState: unknown, formData: FormData) {
   const { error } = await supabase.auth.updateUser({ password });
 
   if (error) {
-    return { error: error.message };
+    return { error: authErrorMessage(error) };
   }
 
   redirect("/login");
