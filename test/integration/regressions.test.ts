@@ -32,6 +32,7 @@ import { PATCH as changeOrganization } from "@/app/api/admin/organizacoes/[id]/r
 import { changeOrganizationStatus, organizationsOverview, parsePeriod } from "@/services/platform.service";
 import { POST as requestOrganizer } from "@/app/api/organizacoes/pedidos/route";
 import SellTicketsPage from "@/app/quero-vender/page";
+import { GET as health, HEAD as healthHead } from "@/app/api/health/route";
 import { GET as gateEvents } from "@/app/api/portaria/events/route";
 
 const gateway = vi.hoisted(() => ({ refundCharge: vi.fn(), cancelCharge: vi.fn(), getCharge: vi.fn(), createOrFindCustomer: vi.fn(), createPixCharge: vi.fn(), createCreditCardCharge: vi.fn(), getPixQrCode: vi.fn() }));
@@ -975,5 +976,17 @@ describe('cadastro de organizador pelo site', () => {
     const batch = await prisma.batch.create({ data: { eventId: event.id, name: 'Pista', price: 30, totalQty: 10 } });
     await expect(checkout(user, order(batch.id), key(), null, now)).rejects.toMatchObject({ code: 'ORGANIZATION_INACTIVE' });
     expect((await getPublishedEvents()).map(item => item.id)).not.toContain(event.id);
+  });
+});
+
+describe('produção', () => {
+  it('deveResponderSaudeComBancoSemExporDetalhes', async () => {
+    const response = await health();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ status: 'ok', database: 'ok' });
+    const head = await healthHead();
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
   });
 });

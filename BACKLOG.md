@@ -245,13 +245,15 @@ O e-mail é enviado uma vez, sem nova tentativa, e o remetente ainda não foi va
 Como dono da plataforma, quero o site no meu domínio, com backup e monitoramento de erros, para poder oferecer o serviço a clientes com confiança.
 
 **Critérios de aceite**
-- [ ] Hospedagem de produção definida (ex.: Vercel + Supabase em plano pago, sem pausa por inatividade) e domínio com HTTPS.
-- [ ] Ambientes separados: desenvolvimento, homologação e produção, cada um com seu banco.
-- [ ] Senhas e chaves só nas variáveis do servidor, nunca no repositório.
-- [ ] Backup diário do banco, com uma restauração testada.
-- [ ] Alerta de erros (ex.: Sentry) e aviso quando o site cair.
-- [ ] Publicação só acontece com o CI verde.
-- [ ] Scripts soltos na raiz que contêm e-mails reais são removidos do repositório.
+- [ ] Hospedagem de produção definida (ex.: Vercel + Supabase em plano pago, sem pausa por inatividade) e domínio com HTTPS. _Pago; adiado._
+- [ ] Ambientes separados: desenvolvimento, homologação e produção, cada um com seu banco. _Pago; adiado._
+- [x] Senhas e chaves só nas variáveis do servidor, nunca no repositório. _Histórico limpo (gitleaks) e checagem no CI._
+- [x] Backup diário do banco, com uma restauração testada. _Workflow pronto, liga com os segredos `BACKUP_*`; restauração testada em 10/12/2026._
+- [ ] Alerta de erros (ex.: Sentry) e aviso quando o site cair. _Código e `/api/health` prontos; falta criar as contas no Sentry e no UptimeRobot._
+- [ ] Publicação só acontece com o CI verde. _Job `deploy` pronto; liga quando houver projeto na Vercel._
+- [x] Scripts soltos na raiz que contêm e-mails reais são removidos do repositório.
+
+Guia para ligar cada peça: [docs/producao.md](docs/producao.md).
 
 **Depende de:** Nenhuma
 

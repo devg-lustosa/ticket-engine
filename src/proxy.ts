@@ -75,7 +75,8 @@ export const config = {
      * - _next/image (image optimization)
      * - favicon.ico, sitemap.xml, robots.txt
      * - /api/webhooks/** (public webhook endpoints)
+     * - /api/health (monitor de disponibilidade; não precisa de sessão)
      */
-    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|api/webhooks).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|api/webhooks|api/health).*)",
   ],
 };

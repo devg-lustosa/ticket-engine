@@ -10,6 +10,7 @@ Venda e validação de ingressos com áreas de comprador, organizador e portaria
 - [Validação local](docs/testes-locais.md): resultados, jornadas no navegador e comandos E2E com ambiente descartável.
 - [Desenvolvimento local](docs/desenvolvimento-local.md): comandos para subir/parar sem depender do terminal e executar Playwright.
 - [Revisão técnica](docs/revisao-tecnica.md): achados corrigidos, evidências e limites para produção.
+- [Produção](docs/producao.md): saúde, alerta de erros, backup criptografado, agendadores e publicação só com CI verde.
 - [Rodar localmente](../agent_docs/rodar-local.md): Docker, Node, variáveis e contas desta máquina.
 - [Guia para agentes](../AGENTS.md): comandos, convenções e módulos.
 

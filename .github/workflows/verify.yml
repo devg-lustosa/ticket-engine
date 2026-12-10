@@ -9,6 +9,19 @@ permissions:
   contents: read
 
 jobs:
+  secrets:
+    name: Segredos no repositório
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Procurar senhas e chaves no histórico
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --no-banner --redact --exit-code 1
+
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -80,3 +93,53 @@ jobs:
             test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # Publicação em produção: só depois de todas as verificações acima passarem,
+  # e só em push na main. Fica parada (sem erro) até os segredos da Vercel
+  # serem cadastrados. Guia: docs/producao.md
+  deploy:
+    name: Publicar em produção
+    needs: [secrets, verify, browser]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      PRODUCTION_DIRECT_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
+    steps:
+      - name: Conferir configuração
+        id: config
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ] || [ -z "$PRODUCTION_DIRECT_URL" ]; then
+            echo "::notice::Publicação desligada: cadastre VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID e PRODUCTION_DIRECT_URL no ambiente production."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.config.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+      - if: steps.config.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - if: steps.config.outputs.enabled == 'true'
+        run: npm ci --include=dev
+      - name: Aplicar migrações no banco de produção
+        if: steps.config.outputs.enabled == 'true'
+        run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
+      - name: Gerar e publicar na Vercel
+        if: steps.config.outputs.enabled == 'true'
+        run: |
+          npx --yes vercel@68.9.0 pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes vercel@68.9.0 build --prod --token="$VERCEL_TOKEN"
+          npx --yes vercel@68.9.0 deploy --prebuilt --prod --token="$VERCEL_TOKEN"
