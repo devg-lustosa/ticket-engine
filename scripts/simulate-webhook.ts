@@ -3,6 +3,13 @@ import { PrismaClient } from '@prisma/client'
 const p = new PrismaClient()
 
 async function simulateWebhook() {
+  const webhookSecret = process.env.ASAAS_WEBHOOK_SECRET
+  if (!webhookSecret) {
+    console.error("[Webhook Simulator] Defina ASAAS_WEBHOOK_SECRET no ambiente antes de rodar o simulador.")
+    process.exitCode = 1
+    return
+  }
+
   const pendingPayments = await p.payment.findMany({
     where: { status: "PENDING" },
     orderBy: { createdAt: "desc" },
@@ -21,7 +28,7 @@ async function simulateWebhook() {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "asaas-access-token": process.env.ASAAS_WEBHOOK_SECRET || "whsec_lDCVDWnQlDEMSgg5vcCB5m_Ya3mQMAh4Na-QZzv8xsw"
+      "asaas-access-token": webhookSecret
     },
     body: JSON.stringify({
       event: "PAYMENT_CONFIRMED",
