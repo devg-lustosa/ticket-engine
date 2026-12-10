@@ -1,22 +1,25 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { toCents } from "@/lib/money";
+import { LEGACY_FEE_BPS } from "@/lib/platform-fee";
 
 type Row = {
-  organizationId: string; eventId: string; batchId: string; saleDate: string; gross: Prisma.Decimal; refunded: Prisma.Decimal; pendingRefund: Prisma.Decimal;
+  organizationId: string; eventId: string; batchId: string; saleDate: string; gross: Prisma.Decimal; fee: Prisma.Decimal; refunded: Prisma.Decimal; pendingRefund: Prisma.Decimal;
   paidCount: bigint; freeCount: bigint; checkins: bigint; legacyCount: bigint; untrackedCancellation: bigint;
 };
 
 export function emptySales() {
   return { grossRevenue: 0, refundedAmount: 0, pendingRefundAmount: 0, netSales: 0, platformFee: 0, netRevenue: 0,
-    platformFeePercentage: 10, financialEstimate: true, cortesias: 0, totalPaidTickets: 0, totalCheckins: 0,
+    /** Taxa efetiva das vendas (comissão ÷ vendas após estornos), com até 2 casas; null sem vendas. */
+    platformFeePercentage: null as number | null, financialEstimate: true, cortesias: 0, totalPaidTickets: 0, totalCheckins: 0,
     totalTicketsValid: 0, noShowCount: 0, noShowRate: 0, legacyPricingTickets: 0, unreconciledCancellations: 0 };
 }
 
 function summarize(rows: Row[]) {
   const result = emptySales();
-  let grossCents = 0, refundedCents = 0, pendingCents = 0;
+  let grossCents = 0, refundedCents = 0, pendingCents = 0, fee = 0;
   for (const row of rows) {
+    fee += Number(row.fee);
     grossCents += toCents(row.gross);
     refundedCents += toCents(row.refunded);
     pendingCents += toCents(row.pendingRefund);
@@ -30,8 +33,10 @@ function summarize(rows: Row[]) {
   result.refundedAmount = refundedCents / 100;
   result.pendingRefundAmount = pendingCents / 100;
   result.netSales = Math.round((result.grossRevenue - result.refundedAmount) * 100) / 100;
-  // This is a commercial estimate, not a replacement for the gateway statement.
-  result.platformFee = Math.round(result.netSales * result.platformFeePercentage) / 100;
+  // Taxa gravada em cada pedido, proporcional ao que não foi estornado. Estimativa comercial:
+  // não substitui o extrato do Asaas.
+  result.platformFee = Math.round(fee * 100) / 100;
+  result.platformFeePercentage = result.netSales > 0 ? Math.round(result.platformFee / result.netSales * 10000) / 100 : null;
   result.netRevenue = Math.round((result.netSales - result.platformFee) * 100) / 100;
   result.totalTicketsValid = result.totalPaidTickets + result.cortesias;
   result.noShowCount = result.totalTicketsValid - result.totalCheckins;
@@ -55,6 +60,8 @@ async function salesRows(filter: { eventIds?: string[]; period?: { from: Date; t
     ), weights AS (
       SELECT t.id, t.batch_id, b.event_id, e.organization_id, t.status, t.paid_amount, p.method,
         p.amount * 100 AS order_cents,
+        -- Fração do pedido que é taxa da plataforma (TE-04). Pedido antigo sem taxa: 10%.
+        CASE WHEN p.amount > 0 THEN COALESCE(p.platform_fee, ROUND(p.amount * COALESCE(p.platform_fee_bps, ${LEGACY_FEE_BPS}) / 10000.0, 2)) / p.amount ELSE 0 END AS fee_ratio,
         COALESCE(t.unit_price, b.price) AS weight,
         SUM(COALESCE(t.unit_price, b.price)) OVER (PARTITION BY p.id) AS total_weight,
         COUNT(*) OVER (PARTITION BY p.id) AS ticket_count,
@@ -78,6 +85,7 @@ async function salesRows(filter: { eventIds?: string[]; period?: { from: Date; t
     )
     SELECT organization_id AS "organizationId", event_id AS "eventId", batch_id AS "batchId", sale_date AS "saleDate",
       SUM(floor_cents + CASE WHEN NOT has_snapshot AND remainder_rank <= remaining THEN 1 ELSE 0 END) / 100 AS gross,
+      SUM(GREATEST(floor_cents + CASE WHEN NOT has_snapshot AND remainder_rank <= remaining THEN 1 ELSE 0 END - refunded * 100, 0) * fee_ratio) / 100 AS fee,
       SUM(refunded) AS refunded, SUM(pending_refund) AS "pendingRefund",
       COUNT(*) FILTER (WHERE status IN ('ACTIVE', 'USED') AND method <> 'FREE') AS "paidCount",
       COUNT(*) FILTER (WHERE status IN ('ACTIVE', 'USED') AND method = 'FREE') AS "freeCount",
@@ -86,6 +94,28 @@ async function salesRows(filter: { eventIds?: string[]; period?: { from: Date; t
       COUNT(*) FILTER (WHERE status = 'CANCELLED' AND refund_status IS NULL AND method <> 'FREE') AS "untrackedCancellation"
     FROM ranked WHERE ${byEventOut} GROUP BY organization_id, event_id, batch_id, sale_date
   `);
+}
+
+type FeeRateRow = { bps: number | null; minPerTicket: Prisma.Decimal | null; orders: bigint; amount: Prisma.Decimal; fee: Prisma.Decimal };
+
+/**
+ * Pedidos pagos de um evento agrupados pela taxa gravada na compra (TE-04), antes de estornos.
+ * Mostra no borderô a taxa real de cada pedido, inclusive quando o contrato mudou no meio das vendas.
+ */
+export async function feeRatesForEvent(eventId: string) {
+  const rows = await prisma.$queryRaw<FeeRateRow[]>(Prisma.sql`
+    SELECT p.platform_fee_bps AS bps, p.platform_fee_min_per_ticket AS "minPerTicket", COUNT(*) AS orders, SUM(p.amount) AS amount,
+      SUM(COALESCE(p.platform_fee, ROUND(p.amount * COALESCE(p.platform_fee_bps, ${LEGACY_FEE_BPS}) / 10000.0, 2))) AS fee
+    FROM payments p
+    WHERE p.status IN ('PAID', 'REFUNDED') AND p.method <> 'FREE'
+      AND EXISTS (SELECT 1 FROM tickets t JOIN batches b ON b.id = t.batch_id WHERE t.payment_id = p.id AND b.event_id = ${eventId})
+    GROUP BY p.platform_fee_bps, p.platform_fee_min_per_ticket
+    ORDER BY p.platform_fee_bps NULLS FIRST, p.platform_fee_min_per_ticket NULLS FIRST`);
+  return rows.map(row => ({
+    bps: row.bps ?? LEGACY_FEE_BPS, legacy: row.bps === null,
+    minPerTicket: row.minPerTicket === null ? null : Number(row.minPerTicket),
+    orders: Number(row.orders), amount: Number(row.amount), fee: Number(row.fee),
+  }));
 }
 
 /** Vendas de cada organização no período, pela mesma regra de rateio do painel e do borderô. */

@@ -131,7 +131,7 @@ Organização que não está `ACTIVE`:
 - Não invalida o que já foi vendido: o evento continua `PUBLISHED`, a portaria valida normalmente, e pagamentos de pedidos criados antes da suspensão ainda são confirmados pelo webhook. Estornos seguem o fluxo normal.
 - O organizador vê no painel um aviso com a situação.
 
-`/admin` lista as organizações com equipe, eventos, situação e último motivo, e filtra por situação e período. Vendido, ingressos (pagos e cortesias) e comissão por organização usam a mesma consulta e o mesmo rateio do painel e do borderô, filtrados pela data do pagamento em dias de Brasília. A comissão é uma estimativa de 10% das vendas líquidas de estornos até a taxa por contrato (TE-04). Quem não é administrador recebe 404 na página e na API; sem sessão, a página leva ao login e a API responde 401.
+`/admin` lista as organizações com equipe, eventos, situação e último motivo, e filtra por situação e período. Vendido, ingressos (pagos e cortesias) e comissão por organização usam a mesma consulta e o mesmo rateio do painel e do borderô, filtrados pela data do pagamento em dias de Brasília. A comissão usa a taxa gravada em cada pedido (ver "Taxa da plataforma por contrato"). Quem não é administrador recebe 404 na página e na API; sem sessão, a página leva ao login e a API responde 401.
 
 ## Cadastro de organizador pelo site
 
@@ -173,6 +173,16 @@ flowchart TD
 `eventId` é obrigatório. Ingresso de outro evento é recusado sem consumi-lo. O banco decide quem vence leituras simultâneas; uma variável no navegador não resolveria vários operadores.
 
 A sincronização pagina mil ingressos por requisição e restringe o evento. IndexedDB separa operador e evento, preserva a fila e sinaliza dados de versões antigas que precisam de revisão. Cache offline não recebe cancelamentos ou transferências feitos depois do download. Dois aparelhos desconectados não conseguem garantir exclusão entre si. Contingência exige uma única fila offline, página previamente aberta e revisão ao reconectar; não há PWA que garanta abertura fria sem rede.
+
+## Taxa da plataforma por contrato
+
+Cada organização tem a taxa do seu contrato em `organizations.platform_fee_bps` (pontos-base: 1000 = 10%, padrão de toda organização nova) e, opcionalmente, um mínimo por ingresso pago em `platform_fee_min_per_ticket`. Só o administrador muda a taxa, em `/admin` ou em `PATCH /api/admin/organizacoes/{id}/taxa`: até 50% com duas casas e mínimo de até R$ 1.000,00; cada mudança fica em `organization_fee_changes` com quem mudou e o valor anterior.
+
+Na reserva do checkout, o pedido copia a taxa e o mínimo vigentes e grava o valor calculado em `payments.platform_fee`. A conta está em [platform-fee.ts](../src/lib/platform-fee.ts): o maior entre o percentual sobre o valor pago e o mínimo vezes os ingressos, nunca acima do pedido; pedido gratuito não paga taxa. Mudar o contrato só afeta pedidos novos.
+
+O split do Asaas repassa ao organizador `100% − taxa do pedido ÷ valor do pedido`, com até 4 casas e arredondado para baixo. O Asaas aplica esse percentual sobre o valor líquido da cobrança, como já fazia com os 90% fixos: organizador e plataforma dividem a taxa do Asaas na mesma proporção. Sem carteira do organizador, ou se a taxa consome o pedido inteiro, não há split.
+
+Painel, borderô e `/admin` somam, por ingresso, a parte da taxa do seu pedido que não foi estornada. A porcentagem exibida é a efetiva (comissão ÷ vendas após estornos). O borderô também agrupa os pedidos pela taxa gravada na compra. Pedidos anteriores à TE-04 sem taxa gravada continuam lidos como 10%; os gravados com 10% receberam o valor explícito na migração `20261210000100_platform_fee_by_contract`.
 
 ## Finanças e consultas sob pico
 

@@ -4,7 +4,9 @@ import { Building2, Filter, ShieldCheck } from "lucide-react";
 import { ORGANIZATION_TYPE_LABELS } from "@/services/organization.service";
 import { currentPlatformAdmin, organizationsOverview, ORGANIZATION_STATUS_LABELS, parsePeriod } from "@/services/platform.service";
 import { formatDocument, formatPhone } from "@/lib/document";
+import { formatFeeBps } from "@/lib/platform-fee";
 import { OrganizationStatusActions } from "./_components/organization-status-actions";
+import { OrganizationFeeForm } from "./_components/organization-fee-form";
 
 export const metadata = { title: "Administração da plataforma" };
 
@@ -60,10 +62,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         <section aria-label="Totais do período" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-xl border border-card-border bg-card p-4"><p className="text-xs text-muted-fg">Vendido no período</p><p className="text-2xl font-bold">{money.format(total.grossRevenue)}</p></div>
           <div className="rounded-xl border border-card-border bg-card p-4"><p className="text-xs text-muted-fg">Ingressos emitidos</p><p className="text-2xl font-bold">{total.tickets}</p></div>
-          <div className="rounded-xl border border-card-border bg-card p-4"><p className="text-xs text-muted-fg">Comissão estimada da plataforma</p><p className="text-2xl font-bold">{money.format(total.platformFee)}</p></div>
+          <div className="rounded-xl border border-card-border bg-card p-4"><p className="text-xs text-muted-fg">Comissão da plataforma</p><p className="text-2xl font-bold">{money.format(total.platformFee)}</p></div>
         </section>
         <p className="text-xs text-muted-fg">
-          Período de {day.format(period.from)} a {day.format(new Date(period.to.getTime() - 1))}, pela data do pagamento. A comissão é estimada em 10% das vendas líquidas de estornos até a taxa por contrato (TE-04).
+          Período de {day.format(period.from)} a {day.format(new Date(period.to.getTime() - 1))}, pela data do pagamento. A comissão usa a taxa gravada em cada pedido na compra, descontados os estornos; mudar a taxa de uma organização só afeta pedidos novos.
         </p>
 
         {pending > 0 && !status && <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-warning">{pending} {pending === 1 ? "pedido" : "pedidos"} de organização aguardando aprovação. <a className="underline" href="/admin?status=PENDING">Ver só os pedidos</a></p>}
@@ -87,6 +89,11 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                         {ORGANIZATION_TYPE_LABELS[row.type]} · {row._count.members} na equipe · {row._count.events} evento{row._count.events === 1 ? "" : "s"} · {row.status === "PENDING" || row.status === "REJECTED" ? "pedido em" : "cliente desde"} {day.format(row.createdAt)}
                       </p>
                       {last && <p className="text-xs text-muted-fg mt-1">Última mudança em {day.format(last.createdAt)}: {ORGANIZATION_STATUS_LABELS[last.toStatus].toLowerCase()}{last.reason ? <> — “{last.reason}”</> : null}</p>}
+                      <div className="mt-2">
+                        <OrganizationFeeForm organizationId={row.id} name={row.name} bps={row.platformFeeBps}
+                          minPerTicket={row.platformFeeMinPerTicket === null ? null : Number(row.platformFeeMinPerTicket)} editable={row.status !== "REJECTED"} />
+                        {row.feeChanges[0] && <p className="text-xs text-muted-fg mt-1">Taxa alterada em {day.format(row.feeChanges[0].createdAt)} por {row.feeChanges[0].changedBy.name} (antes {formatFeeBps(row.feeChanges[0].fromBps)}).</p>}
+                      </div>
                       {row.requestedBy && (
                         <dl aria-label={"Pedido de " + row.name} className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
                           <div><dt className="inline text-muted-fg">Pedido por </dt><dd className="inline break-all">{row.requestedBy.name} ({row.requestedBy.email})</dd></div>

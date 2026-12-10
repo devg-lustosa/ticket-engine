@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
 import { emptySales, salesForEvents } from "@/services/sales.service";
 import { managedBy } from "@/services/organization.service";
+import { formatFeeBps } from "@/lib/platform-fee";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
@@ -64,17 +65,25 @@ export default async function StaffDashboardPage({ searchParams }: { searchParam
   });
   const events = fetched.slice(0, 50);
   const sales = await salesForEvents(events.map(event => event.id));
-  const inactive = await prisma.organization.findMany({
-    where: { status: { not: "ACTIVE" }, members: { some: { userId: dbUser.id, role: "ORGANIZER" } } },
-    orderBy: { name: "asc" }, select: { id: true, name: true, status: true },
+  const organizations = await prisma.organization.findMany({
+    where: { members: { some: { userId: dbUser.id, role: "ORGANIZER" } } },
+    orderBy: { name: "asc" }, select: { id: true, name: true, status: true, platformFeeBps: true, platformFeeMinPerTicket: true },
   });
+  const inactive = organizations.filter(organization => organization.status !== "ACTIVE");
+  const contracts = organizations.filter(organization => organization.status === "ACTIVE");
 
   return (
     <main className="min-h-screen bg-background text-foreground">
       <NicknameModal hasNickname={!!dbUser.nickname} />
       
       <header className="mx-auto max-w-6xl px-4 pt-8 flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-sm text-muted-fg">Área do organizador</p><h1 className="mt-1 text-3xl font-bold">Seus eventos</h1><p className="mt-2 text-muted-fg">Acompanhe as vendas e abra a operação de cada evento.</p></div>
+        <div><p className="text-sm text-muted-fg">Área do organizador</p><h1 className="mt-1 text-3xl font-bold">Seus eventos</h1><p className="mt-2 text-muted-fg">Acompanhe as vendas e abra a operação de cada evento.</p>
+          {contracts.length > 0 && (
+            <p className="mt-1 text-xs text-muted-fg" aria-label="Taxa da plataforma no seu contrato">
+              Taxa da plataforma no contrato: {contracts.map(contract => `${contracts.length > 1 ? contract.name + " " : ""}${formatFeeBps(contract.platformFeeBps)}${contract.platformFeeMinPerTicket ? ` (mínimo de ${new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(contract.platformFeeMinPerTicket))} por ingresso)` : ""}`).join(" · ")}. Vale para pedidos novos.
+            </p>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2"><Link href="/portaria" className="nav-control border border-border">Abrir portaria</Link><Link href="/painel/eventos/novo" className="ui-button" data-tooltip="Criar evento"><Plus size={17} />Criar evento</Link></div>
       </header>
 
@@ -250,7 +259,7 @@ export default async function StaffDashboardPage({ searchParams }: { searchParam
                           </p>
                         </div>
                         <div>
-                          <p className="text-xs text-muted-fg mb-1 flex items-center gap-1 text-error/70"><Percent size={12}/> Comissão estimada ({summary.platformFeePercentage}%)</p>
+                          <p className="text-xs text-muted-fg mb-1 flex items-center gap-1 text-error/70" data-tooltip="Taxa gravada em cada pedido na compra, descontados os estornos"><Percent size={12}/> Comissão{summary.platformFeePercentage !== null && ` (${summary.platformFeePercentage.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%)`}</p>
                           <p className="text-lg font-bold text-error">
                             {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(eventPlatformFee)}
                           </p>

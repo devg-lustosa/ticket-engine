@@ -137,10 +137,12 @@ Como dono da plataforma, quero definir a porcentagem de cada organização (por 
 A taxa é fixa em 10% no código e o repasse ao organizador é fixo em 90%, em três lugares diferentes.
 
 **Critérios de aceite**
-- [ ] Cada organização tem sua taxa (percentual e, opcionalmente, valor mínimo por ingresso).
-- [ ] O pedido grava a taxa usada no momento da compra; mudar a taxa só afeta pedidos novos.
-- [ ] O repasse ao organizador no Asaas usa a mesma taxa do pedido.
-- [ ] Painel e borderô mostram a taxa real de cada pedido, não um valor fixo.
+- [x] Cada organização tem sua taxa (percentual e, opcionalmente, valor mínimo por ingresso).
+- [x] O pedido grava a taxa usada no momento da compra; mudar a taxa só afeta pedidos novos.
+- [x] O repasse ao organizador no Asaas usa a mesma taxa do pedido.
+- [x] Painel e borderô mostram a taxa real de cada pedido, não um valor fixo.
+
+Regras em [docs/system-design.md](docs/system-design.md#taxa-da-plataforma-por-contrato). Falta conferir um split real no sandbox do Asaas.
 
 **Depende de:** TE-01
 

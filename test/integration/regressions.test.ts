@@ -33,6 +33,7 @@ import { changeOrganizationStatus, organizationsOverview, parsePeriod } from "@/
 import { POST as requestOrganizer } from "@/app/api/organizacoes/pedidos/route";
 import SellTicketsPage from "@/app/quero-vender/page";
 import { GET as health, HEAD as healthHead } from "@/app/api/health/route";
+import { PATCH as changeFee } from "@/app/api/admin/organizacoes/[id]/taxa/route";
 import { GET as gateEvents } from "@/app/api/portaria/events/route";
 
 const gateway = vi.hoisted(() => ({ refundCharge: vi.fn(), cancelCharge: vi.fn(), getCharge: vi.fn(), createOrFindCustomer: vi.fn(), createPixCharge: vi.fn(), createCreditCardCharge: vi.fn(), getPixQrCode: vi.fn() }));
@@ -988,5 +989,90 @@ describe('produção', () => {
     const head = await healthHead();
     expect(head.status).toBe(200);
     expect(await head.text()).toBe('');
+  });
+});
+
+describe('taxa da plataforma por contrato', () => {
+  function setFee(organizationId: string, body: Record<string, unknown>) {
+    return changeFee(new NextRequest('http://localhost/api/admin/organizacoes/' + organizationId + '/taxa', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost' }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: organizationId }) });
+  }
+  async function contract(organizationId: string, platformFeeBps: number, platformFeeMinPerTicket: number | null = null) {
+    await prisma.organization.update({ where: { id: organizationId }, data: { platformFeeBps, platformFeeMinPerTicket } });
+  }
+
+  it('deveGravarATaxaDoContratoNoPedidoERepassarOResto', async () => {
+    const data = await fixture(0, 0, 'ORGANIZER');
+    await prisma.user.update({ where: { id: data.user.id }, data: { asaasWalletId: 'wallet_casa' } });
+    await contract(data.organization.id, 750);
+    const first = await checkout(await buyer(1), order(data.batch.id), key(1), null, now);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: first.paymentId } })).toMatchObject({ platformFeeBps: 750, platformFeeMinPerTicket: null });
+    expect(Number((await prisma.payment.findUniqueOrThrow({ where: { id: first.paymentId } })).platformFee)).toBe(3.75);
+    expect(gateway.createPixCharge.mock.calls[0][0].split).toEqual([{ walletId: 'wallet_casa', percentualValue: 92.5 }]);
+
+    // O mínimo por ingresso vale quando supera o percentual.
+    await contract(data.organization.id, 500, 4);
+    const second = await checkout(await buyer(2), order(data.batch.id), key(2), null, now);
+    const secondPayment = await prisma.payment.findUniqueOrThrow({ where: { id: second.paymentId } });
+    expect({ bps: secondPayment.platformFeeBps, min: Number(secondPayment.platformFeeMinPerTicket), fee: Number(secondPayment.platformFee) }).toEqual({ bps: 500, min: 4, fee: 4 });
+    expect(gateway.createPixCharge.mock.calls[1][0].split).toEqual([{ walletId: 'wallet_casa', percentualValue: 92 }]);
+
+    // Mudar o contrato não altera o pedido já feito.
+    expect(Number((await prisma.payment.findUniqueOrThrow({ where: { id: first.paymentId } })).platformFee)).toBe(3.75);
+  });
+
+  it('deveCobrarNoMaximoOValorDoPedidoESemSplitQuandoNadaSobra', async () => {
+    const data = await fixture(0, 0, 'ORGANIZER');
+    await prisma.user.update({ where: { id: data.user.id }, data: { asaasWalletId: 'wallet_casa' } });
+    await prisma.coupon.create({ data: { eventId: data.event.id, code: 'QUASE', discountType: 'FIXED', discountValue: 47 } });
+    await contract(data.organization.id, 1000, 5);
+    const result = await checkout(await buyer(3), order(data.batch.id, 'QUASE'), key(3), null, now);
+    // Pedido de R$ 3,00 com mínimo de R$ 5,00: a taxa fica limitada ao valor pago.
+    expect(Number((await prisma.payment.findUniqueOrThrow({ where: { id: result.paymentId } })).platformFee)).toBe(3);
+    expect(gateway.createPixCharge.mock.calls[0][0].split).toBeUndefined();
+  });
+
+  it('deveCalcularComissaoPelaTaxaDeCadaPedidoDescontandoEstornos', async () => {
+    const data = await fixture(2, 80, 'BUYER');
+    await prisma.payment.update({ where: { id: data.payment.id }, data: { platformFeeBps: 750, platformFee: 6 } });
+    // Pedido antigo, sem taxa gravada: continua lido como 10%.
+    const legacy = await prisma.payment.create({ data: { amount: 50, method: 'PIX', status: 'PAID', gatewayId: 'pay_legacy', paidAt: now,
+      tickets: { create: [{ batchId: data.batch.id, userId: data.user.id, participantName: 'Antigo', participantCpf: '52998224725', qrHash: 'qr-legacy', status: 'ACTIVE', unitPrice: 50, paidAmount: 50 }] } } });
+    let summary = (await salesForEvents([data.event.id])).events.get(data.event.id)!;
+    expect({ fee: summary.platformFee, pct: summary.platformFeePercentage }).toEqual({ fee: 11, pct: 8.46 });
+
+    expect((await refundRequest(data.ticket.id)).status).toBe(200);
+    summary = (await salesForEvents([data.event.id])).events.get(data.event.id)!;
+    expect({ net: summary.netSales, fee: summary.platformFee, revenue: summary.netRevenue }).toEqual({ net: 90, fee: 8, revenue: 82 });
+
+    await prisma.user.update({ where: { id: data.user.id }, data: { role: 'ORGANIZER' } });
+    await prisma.organizationMember.create({ data: { organizationId: data.organization.id, userId: data.user.id, role: 'ORGANIZER' } });
+    const body = await (await bordero(new NextRequest('http://localhost/api/painel/eventos/' + data.event.id + '/bordero'), { params: Promise.resolve({ id: data.event.id }) })).json();
+    expect(body.summary.platformFee).toBe(8);
+    expect(body.feeRates).toEqual([
+      { bps: 1000, legacy: true, minPerTicket: null, orders: 1, amount: 50, fee: 5 },
+      { bps: 750, legacy: false, minPerTicket: null, orders: 1, amount: 80, fee: 6 },
+    ]);
+    expect(legacy.id).toBeTruthy();
+  });
+
+  it('deveDeixarSoOAdministradorMudarATaxaComHistorico', async () => {
+    const data = await fixture(0, 0, 'ORGANIZER');
+    expect((await setFee(data.organization.id, { feePercent: 5 })).status).toBe(404);
+    expect((await prisma.organization.findUniqueOrThrow({ where: { id: data.organization.id } })).platformFeeBps).toBe(1000);
+
+    await prisma.user.update({ where: { id: data.user.id }, data: { platformAdmin: true } });
+    for (const invalid of [{ feePercent: -1 }, { feePercent: 51 }, { feePercent: '7,555' }, { feePercent: 'abc' }, { feePercent: 5, minPerTicket: '-2' }, { feePercent: 5, minPerTicket: 5000 }]) {
+      expect((await setFee(data.organization.id, invalid)).status).toBe(400);
+    }
+    const saved = await setFee(data.organization.id, { feePercent: '7,5', minPerTicket: '2,50' });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ changed: true, bps: 750, minPerTicket: '2.50' });
+    expect(await prisma.organizationFeeChange.findFirstOrThrow()).toMatchObject({ fromBps: 1000, toBps: 750, fromMinPerTicket: null, changedById: data.user.id });
+    expect(await (await setFee(data.organization.id, { feePercent: 7.5, minPerTicket: 2.5 })).json()).toMatchObject({ changed: false });
+    expect(await prisma.organizationFeeChange.count()).toBe(1);
+    // Zero remove o mínimo.
+    await setFee(data.organization.id, { feePercent: 7.5, minPerTicket: '0' });
+    expect((await prisma.organization.findUniqueOrThrow({ where: { id: data.organization.id } })).platformFeeMinPerTicket).toBeNull();
+    expect((await setFee('00000000-0000-4000-8000-000000000999', { feePercent: 5 })).status).toBe(404);
   });
 });

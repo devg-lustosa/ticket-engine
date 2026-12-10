@@ -10,6 +10,7 @@ import { createOrFindCustomer, createPixCharge, createCreditCardCharge, getPixQr
 import { confirmPayment, releaseFailedCheckout } from "@/services/payment.service";
 import { deliverNow } from "@/services/email-delivery.service";
 import { assertOrganizationSelling } from "@/services/organization.service";
+import { organizerSharePercent, platformFeeCents } from "@/lib/platform-fee";
 import { format } from "date-fns";
 
 type Card = { holderName: string; holderCpf: string; number: string; expiryMonth: string; expiryYear: string; ccv: string; installmentCount: number; postalCode: string; address: string; addressNumber: string; phone: string };
@@ -58,7 +59,8 @@ async function reserveCheckout(actor: Actor, input: CheckoutInput, checkoutKey: 
     if (pending >= 3) throw new ApiError(429, "Você já possui três pedidos pendentes. Aguarde ou conclua um deles.", "PENDING_ORDER_LIMIT");
     const ids = [...new Set(input.tickets.map(item => item.batchId))].sort();
     await tx.$queryRaw(Prisma.sql`SELECT id FROM batches WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`);
-    const batches = await tx.batch.findMany({ where: { id: { in: ids } }, include: { event: { include: { organizer: true } } } });
+    const batches = await tx.batch.findMany({ where: { id: { in: ids } }, include: { event: { include: {
+      organizer: true, organization: { select: { platformFeeBps: true, platformFeeMinPerTicket: true } } } } } });
     if (batches.length !== ids.length) throw new ApiError(404, "Lote não encontrado.");
     if (new Set(batches.map(batch => batch.eventId)).size !== 1) throw new ApiError(400, "Compre ingressos de um único evento por pedido.");
     await assertOrganizationSelling(tx, batches[0].event.organizationId);
@@ -81,10 +83,15 @@ async function reserveCheckout(actor: Actor, input: CheckoutInput, checkoutKey: 
       await tx.coupon.update({ where: { id: coupon.id }, data: { reservedCount: { increment: 1 } } });
     }
     const allocation = allocateCents(total, weights);
+    // A taxa do contrato vigente fica gravada no pedido; mudanças depois não o afetam (TE-04).
+    const contract = batches[0].event.organization;
+    const minPerTicket = contract.platformFeeMinPerTicket === null ? null : toCents(contract.platformFeeMinPerTicket);
+    const fee = platformFeeCents(total, input.tickets.length, contract.platformFeeBps, minPerTicket);
     const paymentId = randomUUID();
     const payment = await tx.payment.create({ data: { id: paymentId, amount: fromCents(total), method: total === 0 ? "FREE" : input.paymentMethod,
       gateway: total === 0 ? "manual" : "asaas", checkoutKey, requestHash, checkoutState: "CREATING", stockReserved: true,
-      couponId, couponReserved: Boolean(couponId), acceptedTermsAt: now, buyerIp, platformFeeBps: 1000 } });
+      couponId, couponReserved: Boolean(couponId), acceptedTermsAt: now, buyerIp,
+      platformFeeBps: contract.platformFeeBps, platformFeeMinPerTicket: contract.platformFeeMinPerTicket, platformFee: fromCents(fee) } });
     await tx.ticket.createMany({ data: input.tickets.map((ticket, index) => {
       const id = randomUUID();
       return { id, ...ticket, userId: actor.id, paymentId, unitPrice: fromCents(weights[index]), paidAmount: fromCents(allocation[index]), qrHash: generateTicketHash(id, batches[0].eventId, actor.id) };
@@ -119,8 +126,10 @@ export async function checkout(actor: Actor, input: CheckoutInput, requestKey: s
         const customer = await createOrFindCustomer({ name: actor.name, email: actor.email, cpfCnpj: actor.cpf, externalReference: actor.id });
         const ticket = await prisma.ticket.findFirstOrThrow({ where: { paymentId: payment.id }, include: { batch: { include: { event: { include: { organizer: true } } } } } });
         const wallet = ticket.batch.event.organizer.asaasWalletId;
+        // Repasse com a mesma taxa gravada no pedido.
+        const share = organizerSharePercent(toCents(payment.amount), toCents(payment.platformFee ?? 0));
         const common = { customer: customer.id, value: Number(payment.amount), dueDate: format(new Date(now.getTime() + 86400000), "yyyy-MM-dd"),
-          description: ticket.batch.event.title, externalReference: `ticket-engine:${payment.id}`, split: wallet ? [{ walletId: wallet, percentualValue: 90 }] : undefined };
+          description: ticket.batch.event.title, externalReference: `ticket-engine:${payment.id}`, split: wallet && share > 0 ? [{ walletId: wallet, percentualValue: share }] : undefined };
         chargeStarted = true;
         const card = input.creditCardInfo;
         const charge = payment.method === "CREDIT_CARD" && card

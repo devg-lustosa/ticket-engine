@@ -6,12 +6,15 @@ import { format } from "date-fns";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 
+type FeeRate = { bps: number; legacy: boolean; minPerTicket: number | null; orders: number; amount: number; fee: number };
+
 export function BorderoButton({ eventId, eventTitle }: { eventId: string; eventTitle: string }) {
   const [loading, setLoading] = useState(false);
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
   };
+  const formatPercent = (value: number) => value.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%";
 
   const handleDownload = async () => {
     setLoading(true);
@@ -52,7 +55,7 @@ export function BorderoButton({ eventId, eventTitle }: { eventId: string; eventT
           ["Receita Bruta Total", formatCurrency(data.summary.grossRevenue)],
           ["Estornos concluídos", formatCurrency(data.summary.refundedAmount)],
           ["Receita após estornos (antes de taxas)", formatCurrency(data.summary.netSales)],
-          ["Comissão estimada (10%)", `- ${formatCurrency(data.summary.platformFee)}`],
+          [data.summary.platformFeePercentage === null ? "Comissão da plataforma" : `Comissão da plataforma (${formatPercent(data.summary.platformFeePercentage)} efetiva)`, `- ${formatCurrency(data.summary.platformFee)}`],
           ["Líquido estimado (não é extrato Asaas)", formatCurrency(data.summary.netRevenue)],
         ],
         theme: "grid",
@@ -63,8 +66,30 @@ export function BorderoButton({ eventId, eventTitle }: { eventId: string; eventT
         }
       });
 
+      // Taxa gravada em cada pedido no momento da compra (TE-04)
+      let currentY = (doc as any).lastAutoTable.finalY + 15;
+      if (data.feeRates.length > 0) {
+        doc.setFontSize(14);
+        doc.text("Taxa da plataforma por pedido", 14, currentY);
+        autoTable(doc, {
+          startY: currentY + 5,
+          head: [["Taxa no momento da compra", "Pedidos", "Valor pago", "Taxa"]],
+          body: data.feeRates.map((rate: FeeRate) => [
+            formatPercent(rate.bps / 100) + (rate.minPerTicket ? ` (mín. ${formatCurrency(rate.minPerTicket)}/ingresso)` : "") + (rate.legacy ? " · pedido antigo" : ""),
+            rate.orders.toString(), formatCurrency(rate.amount), formatCurrency(rate.fee),
+          ]),
+          theme: "striped",
+          headStyles: { fillColor: [52, 73, 94] },
+          styles: { fontSize: 10 },
+        });
+        doc.setFontSize(8);
+        doc.setTextColor(100);
+        doc.text("Valores antes de estornos. A comissão do resumo desconta os estornos concluídos.", 14, (doc as any).lastAutoTable.finalY + 5);
+        doc.setTextColor(0);
+        currentY = (doc as any).lastAutoTable.finalY + 15;
+      }
+
       // Lotes e Ingressos
-      const currentY = (doc as any).lastAutoTable.finalY + 15;
       doc.setFontSize(14);
       doc.text("Vendas por Lote", 14, currentY);
 

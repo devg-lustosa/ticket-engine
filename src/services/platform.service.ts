@@ -1,6 +1,8 @@
-import type { OrganizationStatus } from "@prisma/client";
+import type { OrganizationStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ApiError, requireActor } from "@/lib/api";
+import { fromCents, toCents } from "@/lib/money";
+import { formatFeeBps, MAX_FEE_BPS } from "@/lib/platform-fee";
 import { createClient } from "@/lib/supabase/server";
 import { emptySales, salesByOrganization } from "@/services/sales.service";
 import { syncUserRole } from "@/services/organization.service";
@@ -74,6 +76,43 @@ export async function changeOrganizationStatus(actorId: string, organizationId: 
   return { from: result.from, to: result.to };
 }
 
+/**
+ * Entrada do formulário de taxa: percentual com até 2 casas (ex.: 7,5) e mínimo por ingresso
+ * opcional em reais. Devolve pontos-base e o mínimo como texto decimal, ou erro 400.
+ */
+export function organizationFeeInput(body: Record<string, unknown>) {
+  const percent = typeof body.feePercent === "string" ? Number(body.feePercent.replace(",", ".")) : body.feePercent;
+  if (typeof percent !== "number" || !Number.isFinite(percent)) throw new ApiError(400, "Informe a taxa em percentual.");
+  const bps = Math.round(percent * 100);
+  if (Math.abs(bps - percent * 100) > 1e-6 || bps < 0 || bps > MAX_FEE_BPS) throw new ApiError(400, `A taxa deve ficar entre 0% e ${formatFeeBps(MAX_FEE_BPS)}, com até duas casas decimais.`);
+  const raw = body.minPerTicket;
+  let minPerTicket: string | null = null;
+  if (raw !== null && raw !== undefined && raw !== "") {
+    const text = typeof raw === "number" ? raw.toFixed(2) : typeof raw === "string" ? raw.trim().replace(",", ".") : "";
+    let cents: number;
+    try { cents = toCents(text); } catch { throw new ApiError(400, "Mínimo por ingresso inválido. Use reais com até dois centavos, ex.: 2,50."); }
+    if (cents > 100_000) throw new ApiError(400, "Mínimo por ingresso de no máximo R$ 1.000,00.");
+    minPerTicket = cents === 0 ? null : fromCents(cents);
+  }
+  return { bps, minPerTicket };
+}
+
+/** Muda a taxa do contrato. Vale só para pedidos novos: os antigos guardam a taxa da compra. */
+export async function changeOrganizationFee(actorId: string, organizationId: string, input: { bps: number; minPerTicket: string | null }, now = new Date()) {
+  return prisma.$transaction(async tx => {
+    const [row] = await tx.$queryRaw<{ status: OrganizationStatus; platform_fee_bps: number; platform_fee_min_per_ticket: Prisma.Decimal | null }[]>`
+      SELECT status, platform_fee_bps, platform_fee_min_per_ticket FROM organizations WHERE id = ${organizationId} FOR UPDATE`;
+    if (!row) throw new ApiError(404, "Organização não encontrada.");
+    if (row.status === "REJECTED") throw new ApiError(409, "Pedido recusado não tem contrato.", "INVALID_TRANSITION");
+    const fromMin = row.platform_fee_min_per_ticket === null ? null : fromCents(toCents(row.platform_fee_min_per_ticket));
+    if (row.platform_fee_bps === input.bps && fromMin === input.minPerTicket) return { changed: false, bps: input.bps, minPerTicket: input.minPerTicket };
+    await tx.organization.update({ where: { id: organizationId }, data: { platformFeeBps: input.bps, platformFeeMinPerTicket: input.minPerTicket } });
+    await tx.organizationFeeChange.create({ data: { organizationId, fromBps: row.platform_fee_bps, toBps: input.bps,
+      fromMinPerTicket: fromMin, toMinPerTicket: input.minPerTicket, changedById: actorId, createdAt: now } });
+    return { changed: true, bps: input.bps, minPerTicket: input.minPerTicket };
+  });
+}
+
 export type Period = { from: Date; to: Date; fromDay: string; toDay: string };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -97,6 +136,8 @@ export async function organizationsOverview(period: Period, status?: Organizatio
       select: { id: true, name: true, type: true, status: true, createdAt: true,
         document: true, city: true, state: true, contactName: true, contactPhone: true,
         requestedBy: { select: { name: true, email: true } },
+        platformFeeBps: true, platformFeeMinPerTicket: true,
+        feeChanges: { orderBy: { createdAt: "desc" }, take: 1, select: { fromBps: true, createdAt: true, changedBy: { select: { name: true } } } },
         _count: { select: { members: true, events: true } },
         statusChanges: { orderBy: { createdAt: "desc" }, take: 1, select: { toStatus: true, reason: true, createdAt: true } } },
     }),

@@ -23,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (!batch) throw new ApiError(400, "Lote inválido para este evento.");
       await assertOrganizationSelling(tx, event.organizationId);
       if (quantity > batch.totalQty - batch.soldQty) throw new ApiError(409, "O lote não possui capacidade para estas cortesias.");
-      const payment = await tx.payment.create({ data: { gateway: "manual", gatewayId: "FREE_" + randomUUID(), method: "FREE", status: "PAID", amount: 0, paidAt: new Date(), platformFeeBps: 0 } });
+      const payment = await tx.payment.create({ data: { gateway: "manual", gatewayId: "FREE_" + randomUUID(), method: "FREE", status: "PAID", amount: 0, paidAt: new Date(), platformFeeBps: 0, platformFee: 0 } });
       const issued = Array.from({ length: quantity }, () => {
         const id = randomUUID();
         return { id, batchId, userId: actor.id, paymentId: payment.id, participantName: name, participantCpf: "", status: "ACTIVE" as const, unitPrice: batch.price, paidAmount: 0, qrHash: generateTicketHash(id, eventId, actor.id) };
