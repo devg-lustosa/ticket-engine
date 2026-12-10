@@ -142,7 +142,7 @@ A taxa é fixa em 10% no código e o repasse ao organizador é fixo em 90%, em t
 - [x] O repasse ao organizador no Asaas usa a mesma taxa do pedido.
 - [x] Painel e borderô mostram a taxa real de cada pedido, não um valor fixo.
 
-Regras em [docs/system-design.md](docs/system-design.md#taxa-da-plataforma-por-contrato). Falta conferir um split real no sandbox do Asaas.
+Regras em [docs/system-design.md](docs/system-design.md#taxa-da-plataforma-por-contrato). Split conferido no sandbox do Asaas em 10/12/2026: repasse de 92,4992% e 92% aceitos e concluídos (DONE) sobre o valor líquido.
 
 **Depende de:** TE-01
 
