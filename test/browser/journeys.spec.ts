@@ -21,8 +21,18 @@ for (const profile of [
 test("deve buscar páginas pelo teclado e devolver o foco ao fechar", async ({ page }, testInfo) => {
   await login(page, 1, "/eventos");
   const trigger = page.getByRole("button", { name: "Buscar páginas e ações. Atalho Control K" });
+  const tooltip = page.getByRole("tooltip", { name: "Buscar páginas e ações. Atalho Control K" });
   await trigger.hover();
-  await expect(page.getByRole("tooltip", { name: "Buscar páginas e ações. Atalho Control K" })).toBeVisible();
+  await expect(tooltip).toBeVisible();
+  // Outro elemento perdendo o foco (como o botão de login ao trocar de página) não apaga a legenda.
+  await page.evaluate(() => { const other = document.createElement("input"); document.body.append(other); other.focus({ preventScroll: true }); other.blur(); other.remove(); });
+  await page.waitForTimeout(300);
+  await expect(tooltip).toBeVisible();
+  // Tirar o ponteiro do botão apaga.
+  await page.mouse.move(5, 400);
+  await expect(tooltip).toBeHidden();
+  await trigger.hover();
+  await expect(tooltip).toBeVisible();
   await page.keyboard.press("Control+k");
   const search = page.getByLabel("Buscar páginas e ações disponíveis");
   await expect(search).toBeFocused();
@@ -164,7 +174,8 @@ test("deve selecionar o evento antes de validar e recusar QR de outra festa", as
 });
 
 test("deve reenviar o ingresso pelo comprador e pelo organizador e mostrar a situação do e-mail", async ({ page }, testInfo) => {
-  const participant = "Participante do Reenvio " + testInfo.project.name;
+  // Nome único por projeto, repetição e nova tentativa: o comprador acumula ingressos entre as execuções.
+  const participant = `Participante do Reenvio ${testInfo.project.name} ${testInfo.repeatEachIndex}-${testInfo.retry}`;
   const purchased = await apiAs(0, "/api/checkout", "POST", {
     acceptedTerms: true, paymentMethod: "PIX", tickets: [{ batchId: state.fixture.batch.id, participantName: participant, participantCpf: state.actors[0].cpf }],
   }, { "Idempotency-Key": crypto.randomUUID() });

@@ -32,8 +32,13 @@ export function TooltipLayer() {
       setTip({ label: element.dataset.tooltip, left: Math.min(window.innerWidth - edge, Math.max(edge, rect.left + rect.width / 2)), top: above ? rect.top - 8 : rect.bottom + 8, above, host: element.closest<HTMLElement>("dialog[open]") ?? document.body });
     }
     function leave(event: Event) {
-      const next = (event as MouseEvent).relatedTarget;
-      if (next instanceof Element && (target.current?.contains(next) || next.closest(".app-tooltip"))) return;
+      // Só o elemento da legenda decide: o foco ou o ponteiro saindo de outro lugar
+      // (por exemplo, o botão de login sumindo na troca de página) não a apaga.
+      const current = target.current;
+      const source = event.target instanceof Element ? event.target : null;
+      if (!current || !source || !(current.contains(source) || source.closest(".app-tooltip"))) return;
+      const next = (event as FocusEvent | PointerEvent).relatedTarget;
+      if (next instanceof Element && (current.contains(next) || next.closest(".app-tooltip"))) return;
       timer.current = setTimeout(clear, 100);
     }
     function escape(event: KeyboardEvent) {
