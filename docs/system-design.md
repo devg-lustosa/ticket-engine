@@ -44,6 +44,7 @@ Não há microsserviços, broker ou Redis. O navegador não recebe Prisma, senha
 | Escopo por organização e resumo do papel | [organization.service.ts](../src/services/organization.service.ts) | Painel, eventos, cupons, cortesias, borderô, portaria |
 | Equipe da organização | [team.service.ts](../src/services/team.service.ts) | `/api/painel/equipe` |
 | Autorização e transição de entrada | [gate.service.ts](../src/services/gate.service.ts) | Check-in e sincronização |
+| Aparelho que valida sem internet | [gate-contingency.service.ts](../src/services/gate-contingency.service.ts) | Portaria |
 | Limites de tentativas | [rate-limit.service.ts](../src/services/rate-limit.service.ts) | Login, cadastro, checkout, cupom, check-in e rotas de conta |
 | Validação de evento, imagem e dados pessoais | [event-input.ts](../src/lib/event-input.ts), [images.ts](../src/lib/images.ts), [user-input.ts](../src/lib/user-input.ts) | Painel de eventos, perfil, cadastro, catálogo |
 | Centavos e rateio | [money.ts](../src/lib/money.ts) | Checkout, estorno e vendas |
@@ -166,7 +167,9 @@ flowchart TD
   O -->|sim| V[Validar sessão, evento e ingresso]
   V --> U[Atualização condicional ACTIVE para USED]
   U --> R[Uma confirmação; demais leituras recebem conflito]
-  O -->|não| L[Consultar lista do evento neste aparelho]
+  O -->|não| K{Este aparelho é a contingência?}
+  K -->|não| N[Recusar e indicar o aparelho de contingência]
+  K -->|sim| L[Consultar lista do evento neste aparelho]
   L --> P[Registrar entrada e pendência local]
   P --> S[Reconectar e reenviar com mesmo operador e evento]
   S --> C[Preservar conflitos para revisão]
@@ -174,7 +177,18 @@ flowchart TD
 
 `eventId` é obrigatório. Ingresso de outro evento é recusado sem consumi-lo. O banco decide quem vence leituras simultâneas; uma variável no navegador não resolveria vários operadores.
 
-A sincronização pagina mil ingressos por requisição e restringe o evento. IndexedDB separa operador e evento, preserva a fila e sinaliza dados de versões antigas que precisam de revisão. Cache offline não recebe cancelamentos ou transferências feitos depois do download. Dois aparelhos desconectados não conseguem garantir exclusão entre si. Contingência exige uma única fila offline, página previamente aberta e revisão ao reconectar; não há PWA que garanta abertura fria sem rede.
+A sincronização pagina mil ingressos por requisição e restringe o evento. IndexedDB separa operador e evento, preserva a fila e sinaliza dados de versões antigas que precisam de revisão. Cache offline não recebe cancelamentos ou transferências feitos depois do download. Dois aparelhos desconectados não conseguem garantir exclusão entre si; por isso só um por evento valida sem internet (TE-13).
+
+### Um aparelho de contingência por evento (TE-13)
+
+- **Reserva:** `gate_contingencies` tem o evento como chave primária, então o banco recusa um segundo aparelho mesmo com pedidos simultâneos. A vaga é do par aparelho + operador, porque a fila offline é separada por operador. API: `GET` e `POST /api/portaria/contingencia` (`ACQUIRE`, `RELEASE`); regras em [gate-contingency.service.ts](../src/services/gate-contingency.service.ts).
+- **Ordem que sustenta a garantia:** ao ativar, o aparelho reserva no servidor, baixa a lista e só então passa a validar offline. Ao liberar, para de validar offline, confere que não há entradas sem enviar e só então devolve a vaga. Ter a lista baixada não basta para validar.
+- **A vaga não vence sozinha:** um aparelho sem rede não saberia que a perdeu. Se ele quebrar, o organizador substitui pela tela. É a única brecha: o aparelho antigo, se continuar ligado e sem rede, ainda validaria; a tela avisa para tirá-lo da portaria. Ao reconectar, ele descobre a troca e para.
+- **Lista fresca:** com internet, a contingência baixa a lista de novo a cada 3 minutos. Um ingresso lido online em outro portão depois da última lista ainda pode ser aceito por ela durante a queda; isso vira conflito ao reconectar.
+- **Wi-Fi sem internet:** resposta em 5 segundos ou a contingência valida localmente, e segue sem consultar a rede por 30 segundos. Enquanto há pendências, a tela consulta `/api/health` a cada 15 segundos e envia sozinha quando o servidor responde. Falha interna do servidor conta como falta de conexão.
+- **Leitura identificada:** cada leitura tem um `checkin_id`. Se o servidor gravou a entrada mas a resposta se perdeu, o reenvio devolve a mesma entrada em vez de conflito. Fora da contingência, reler o ingresso em até um minuto repete a leitura; depois, conta como outra pessoa.
+- **Conflito:** o ingresso guarda o nome do aparelho (`checked_device`) e o horário real da entrada offline (`used_at`; no futuro ou com mais de 7 dias, vale o do servidor). A recusa e o conflito mostram participante, horário e aparelho da outra entrada. O conflito fica no aparelho que o encontrou até a revisão.
+- A página precisa estar aberta antes da queda; não há PWA que garanta abertura fria sem rede.
 
 ## Taxa da plataforma por contrato
 

@@ -42,7 +42,7 @@ Não haver dinheiro real no banco local é adequado para esses testes: os cenár
 
 Download pagina mil ingressos por chamada e restringe o evento. O cache separa operador/evento. O diário grava entrada e pendência juntos no IndexedDB e mantém conflitos para revisão. A câmera consulta o estado atual, evitando repetir uma leitura com uma closure antiga.
 
-**Trade-off:** há coordenação entre servidores online, com pequena contenção por ingresso. Dois aparelhos desconectados não compartilham essa garantia. Contingência exige uma única fila offline, lista preparada e revisão ao reconectar. Pendências antigas sem contexto não são descartadas automaticamente. Não foi implementada PWA nem sincronização distribuída entre aparelhos offline.
+**Trade-off:** há coordenação entre servidores online, com pequena contenção por ingresso. Dois aparelhos desconectados não compartilham essa garantia. Contingência exige uma única fila offline, lista preparada e revisão ao reconectar. Pendências antigas sem contexto não são descartadas automaticamente. Não foi implementada PWA nem sincronização distribuída entre aparelhos offline. Desde a TE-13, o servidor reserva essa fila para um único aparelho por evento ([System Design](system-design.md#um-aparelho-de-contingência-por-evento-te-13)).
 
 ### Reserva, cupom e cobrança
 

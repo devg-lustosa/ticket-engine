@@ -28,7 +28,7 @@ Plataforma de venda e validação de ingressos para casas de show, atléticas e 
 |---|---|
 | **Comprador** | Catálogo de eventos, compra com Pix ou cartão à vista, cupom de desconto, ingressos com QR Code, troca do participante, reenvio do ingresso por e-mail e pedido de reembolso. |
 | **Organizador** | Eventos e lotes, cupons, cortesias, equipe (organizadores e portaria), painel de vendas e borderô em PDF com comissão, estornos e líquido. |
-| **Portaria** | Leitura do QR Code, lista de eventos da organização e validação offline, com sincronização quando a internet volta. |
+| **Portaria** | Leitura do QR Code, lista de eventos da organização e validação sem internet em um único aparelho de contingência por evento, com sincronização quando a internet volta. |
 | **Administrador da plataforma** | Aprovar, suspender ou reativar organizações, acompanhar vendas e comissão por período e definir a taxa de cada contrato. |
 
 Quem quer vender pede a conta em `/quero-vender`; o administrador analisa e aprova em `/admin`.

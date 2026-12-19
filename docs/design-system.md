@@ -84,7 +84,8 @@ As variantes `dark:` do Tailwind seguem a classe `.dark` aplicada pelo `next-the
 | Entrada confirmada | Nome, evento e confirmação em texto; som como apoio |
 | Entrada recusada | Motivo em texto; bip de erro quando permitido pelo navegador |
 | Offline | Evento, data da lista e quantidade de pendências visíveis |
-| Conflito offline | Preservar ocorrência até revisão do operador |
+| Sem internet fora da contingência | Aviso permanente com o nome do aparelho que está validando |
+| Conflito offline | Participante, horário e aparelho das duas entradas; preservar até a revisão do operador |
 
 ## Acessibilidade
 

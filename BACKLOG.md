@@ -308,10 +308,12 @@ Como segurança, quero ter certeza de que uma cópia do mesmo QR Code não seja 
 Com internet, já é garantido: o banco aceita só a primeira leitura. Sem internet, dois aparelhos não se comunicam e podem aceitar o mesmo QR.
 
 **Critérios de aceite**
-- [ ] Duas leituras simultâneas online: uma confirma e a outra mostra "Ingresso já utilizado" (teste automatizado mantido).
-- [ ] Modo offline limitado a um aparelho de contingência por evento, ou lista dividida por portão, para que dois aparelhos offline nunca validem o mesmo ingresso.
-- [ ] Ao reconectar, conflitos aparecem com nome, horário e aparelho.
-- [ ] Teste com dois celulares reais, online e offline.
+- [x] Duas leituras simultâneas online: uma confirma e a outra mostra "Ingresso já utilizado" (teste automatizado mantido).
+- [x] Modo offline limitado a um aparelho de contingência por evento, ou lista dividida por portão, para que dois aparelhos offline nunca validem o mesmo ingresso. _Escolhido: um aparelho por evento._
+- [x] Ao reconectar, conflitos aparecem com nome, horário e aparelho.
+- [ ] Teste com dois celulares reais, online e offline. _Automatizado com dois navegadores e rede cortada; falta repetir em celulares._
+
+Regras em [docs/system-design.md](docs/system-design.md#um-aparelho-de-contingência-por-evento-te-13).
 
 **Depende de:** TE-01
 

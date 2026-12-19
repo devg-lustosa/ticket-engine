@@ -130,6 +130,7 @@ model User {
   organizationStatusChanges OrganizationStatusChange[]
   organizationFeeChanges    OrganizationFeeChange[]
   organizationRequests      Organization[]             @relation("OrganizationRequests")
+  gateContingencies         GateContingency[]
 
   @@map("users")
 }
@@ -243,6 +244,7 @@ model Event {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   batches      Batch[]
   coupons      Coupon[]
+  contingency  GateContingency?
 
   @@index([slug])
   @@index([organizerId])
@@ -289,6 +291,9 @@ model Ticket {
   qrHash              String       @unique @map("qr_hash")
   usedAt              DateTime?    @map("used_at")
   checkedBy           String?      @map("checked_by") // staff userId
+  /// Identificador da leitura que deu entrada e nome do aparelho (TE-13).
+  checkinId           String?      @map("checkin_id")
+  checkedDevice       String?      @map("checked_device")
   createdAt           DateTime     @default(now()) @map("created_at")
   updatedAt           DateTime     @updatedAt @map("updated_at")
 
@@ -402,6 +407,23 @@ model EmailDelivery {
   @@index([ticketId, createdAt])
   @@index([organizationId])
   @@map("email_deliveries")
+}
+
+/// Aparelho que pode validar entradas sem internet (TE-13). Um por evento: a chave é o próprio evento.
+model GateContingency {
+  eventId    String   @id @map("event_id")
+  /// Muda a cada reserva; a substituição só vale para a reserva que o organizador viu.
+  leaseId    String   @map("lease_id")
+  deviceId   String   @map("device_id")
+  deviceName String   @map("device_name")
+  userId     String   @map("user_id")
+  acquiredAt DateTime @default(now()) @map("acquired_at")
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("gate_contingencies")
 }
 
 /// Contador de um limite de tentativas (TE-14). A chave é um hash; linhas vencidas são apagadas.

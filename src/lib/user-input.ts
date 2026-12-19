@@ -16,6 +16,13 @@ export function nicknameOf(value: unknown): string | null {
   return typeof value === "string" && /^[a-z0-9_.]{3,20}$/i.test(value) ? value.toLowerCase() : null;
 }
 
+/** Nome de um aparelho da portaria, de 1 a 40 caracteres; null se inválido. */
+export function deviceNameOf(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 200) return null;
+  const name = value.trim().replace(/ +/g, " ");
+  return name.length >= 1 && name.length <= 40 && !UNSAFE_TEXT.test(name) ? name : null;
+}
+
 /** CPF válido só com dígitos; null se inválido. */
 export function cpfOf(value: unknown): string | null {
   return typeof value === "string" && value.length <= 20 && isValidCPF(value) ? digitsOnly(value) : null;
