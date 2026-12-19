@@ -295,3 +295,37 @@ test("deve pedir a conta de organizador pelo site e receber a decisão da admini
   await page.getByRole("link", { name: "Abrir a Gestão" }).click();
   await expect(page).toHaveURL(state.appUrl + "/painel");
 });
+
+test("deve manter as páginas funcionando sob a política de segurança e esconder a sessão dos scripts", async ({ page, context }) => {
+  const violations: string[] = [];
+  page.on("console", message => { if (/Content Security Policy|violates/i.test(message.text())) violations.push(page.url() + ": " + message.text()); });
+  await login(page, 1, "/eventos");
+  const session = (await context.cookies()).filter(cookie => cookie.name.startsWith("sb-"));
+  expect(session.length).toBeGreaterThan(0);
+  expect(session.every(cookie => cookie.httpOnly && cookie.sameSite === "Lax")).toBe(true);
+  expect(await page.evaluate(() => document.cookie)).not.toContain("sb-");
+  for (const route of ["/eventos", "/evento/" + state.fixture.event.slug, "/painel", "/painel/eventos/novo", "/painel/eventos/" + state.fixture.event.id + "/editar", "/portaria", "/meus-ingressos", "/minha-conta", "/perfil", "/ajuda"]) {
+    const response = await page.goto(route);
+    expect(response?.status(), route).toBeLessThan(400);
+    expect(response?.headers()["content-security-policy"], route).toContain("frame-ancestors 'none'");
+    await page.waitForLoadState("networkidle");
+  }
+  expect(violations).toEqual([]);
+});
+
+test("deve recusar o login depois de muitas senhas erradas", async ({ page }, testInfo) => {
+  // Conta inexistente e única por execução: não bloqueia as identidades das outras jornadas.
+  const email = `ninguem-${state.runId}-${testInfo.project.name}-${testInfo.repeatEachIndex}-${testInfo.retry}@ticket-engine.test`;
+  await page.goto("/login");
+  for (let attempt = 0; attempt < 11; attempt++) {
+    await page.getByLabel("E-mail", { exact: true }).fill(email);
+    await page.getByLabel("Senha", { exact: true }).fill("senha-errada-" + attempt);
+    const answered = page.waitForResponse(response => response.request().method() === "POST");
+    await page.getByRole("button", { name: "Entrar na plataforma" }).click();
+    await answered;
+    await expect(page.getByRole("button", { name: "Entrar na plataforma" })).toBeEnabled();
+  }
+  await expect(page.getByText("Muitas tentativas. Aguarde")).toBeVisible();
+  await expect(page.getByLabel("E-mail", { exact: true })).toHaveValue(email);
+  await expectNoHorizontalOverflow(page);
+});

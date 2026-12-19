@@ -21,9 +21,9 @@ export default function PerfilForm({ initialHideFromAttendees }: { initialHideFr
       return;
     }
     
-    if (password.length < 6) {
+    if (password.length < 8) {
       setStatus("error");
-      setErrorMessage("A senha deve ter pelo menos 6 caracteres.");
+      setErrorMessage("A senha deve ter pelo menos 8 caracteres.");
       return;
     }
 
@@ -120,7 +120,7 @@ export default function PerfilForm({ initialHideFromAttendees }: { initialHideFr
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-background border border-border text-foreground placeholder:text-muted-fg/70 rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent transition-all"
-                placeholder="Mínimo 6 caracteres"
+                placeholder="Mínimo 8 caracteres"
               />
             </div>
             

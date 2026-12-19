@@ -1,72 +1,36 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { NextResponse } from "next/server";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
+import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor } from "@/lib/api";
+import { decodeImage } from "@/lib/images";
 import { prisma } from "@/lib/prisma";
+import { enforceRateLimits } from "@/services/rate-limit.service";
 
-export async function POST(request: NextRequest) {
+/** O recorte do site gera um JPEG de 300×300, bem abaixo disto. */
+const MAX_BYTES = 2 * 1024 * 1024;
+
+export async function POST(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    assertSameOrigin(request);
+    const actor = await requireActor();
+    await enforceRateLimits([{ name: "avatarUser", subject: actor.id }]);
+    const { imageBase64 } = await jsonBody(request, Math.ceil(MAX_BYTES * 4 / 3) + 1024);
+    const image = decodeImage(imageBase64);
+    if (!image) throw new ApiError(400, "Envie uma foto PNG, JPEG ou WebP.");
+    if (image.data.length > MAX_BYTES) throw new ApiError(413, "A foto não pode ter mais que 2 MB.");
 
-    if (!user) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
-    }
-
-    const { imageBase64 } = await request.json();
-    if (!imageBase64) {
-      return NextResponse.json({ error: "Nenhuma imagem enviada" }, { status: 400 });
-    }
-
-    // Extrair o conteúdo base64
-    const matches = imageBase64.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-    if (!matches || matches.length !== 3) {
-      return NextResponse.json({ error: "Formato de imagem inválido" }, { status: 400 });
-    }
-
-    const contentType = matches[1];
-    const base64Data = matches[2];
-    const buffer = Buffer.from(base64Data, 'base64');
-
-    // Limite de 5MB
-    if (buffer.length > 5 * 1024 * 1024) {
-      return NextResponse.json({ error: "A imagem não pode ter mais que 5MB" }, { status: 400 });
-    }
-
-    const fileName = `${user.id}-${Date.now()}.${contentType.split('/')[1]}`;
-
-    // Cliente Admin para ignorar bloqueio de RLS do Supabase
-    const supabaseAdmin = createSupabaseAdmin(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
-
-    // Upload para o Supabase Storage (requer o bucket "avatars" criado)
-    const { error } = await supabaseAdmin.storage
-      .from('avatars')
-      .upload(fileName, buffer, {
-        contentType,
-        upsert: true
-      });
-
+    // O bucket não tem políticas públicas de escrita: só o servidor envia.
+    const bucket = createSupabaseAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } }).storage.from("avatars");
+    // Nome, extensão e tipo são definidos aqui; nada vem do que o navegador declarou.
+    const fileName = `${actor.authId}-${Date.now()}.${image.extension}`;
+    const { error } = await bucket.upload(fileName, image.data, { contentType: image.mime });
     if (error) {
-      console.error("Supabase Storage Error:", error);
-      return NextResponse.json({ error: "Erro ao fazer upload no Supabase. Detalhes: " + error.message }, { status: 500 });
+      console.error("[avatar] Storage recusou o envio:", error.name);
+      throw new ApiError(502, "Não foi possível salvar a foto agora. Tente novamente.");
     }
 
-    // Pegar URL Pública
-    const { data: { publicUrl } } = supabaseAdmin.storage
-      .from('avatars')
-      .getPublicUrl(fileName);
-
-    // Salvar no Banco
-    await prisma.user.update({
-      where: { authId: user.id },
-      data: { avatarUrl: publicUrl }
-    });
+    const { data: { publicUrl } } = bucket.getPublicUrl(fileName);
+    await prisma.user.update({ where: { id: actor.id }, data: { avatarUrl: publicUrl } });
 
     return NextResponse.json({ success: true, avatarUrl: publicUrl });
-  } catch (error: any) {
-    console.error("[api/user/avatar]", error);
-    return NextResponse.json({ error: "Erro interno: " + error.message }, { status: 500 });
-  }
+  } catch (error) { return apiError(error); }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor, uuid } from "@/lib/api";
 import { managedOrganization } from "@/services/organization.service";
+import { enforceRateLimits } from "@/services/rate-limit.service";
 import { removeTeamMember, setTeamRole } from "@/services/team.service";
 
 /** Sem organização informada, usa a primeira que o organizador administra. */
@@ -14,6 +15,8 @@ export async function POST(request: NextRequest) {
   try {
     assertSameOrigin(request);
     const actor = await requireActor(["ORGANIZER"]);
+    // A resposta diz se o e-mail tem conta: sem limite, serviria para testar listas de e-mails.
+    await enforceRateLimits([{ name: "teamUser", subject: actor.id }]);
     const { email: rawEmail, role, organizationId } = await jsonBody(request);
     const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
     if (!email || email.length > 254 || (role !== "STAFF" && role !== "ORGANIZER")) throw new ApiError(400, "Dados inválidos.");

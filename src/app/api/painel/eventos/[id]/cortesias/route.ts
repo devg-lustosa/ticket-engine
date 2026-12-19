@@ -5,12 +5,15 @@ import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor, uuid } fr
 import { generateTicketHash } from "@/lib/ticket/hash";
 import { deliverNow, enqueueTicketEmails } from "@/services/email-delivery.service";
 import { assertOrganizationSelling, managedBy } from "@/services/organization.service";
+import { enforceRateLimits } from "@/services/rate-limit.service";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     assertSameOrigin(request);
     const actor = await requireActor(["ORGANIZER"]);
     const eventId = uuid((await params).id);
+    // Cada cortesia envia e-mail para um endereço livre.
+    await enforceRateLimits([{ name: "courtesyUser", subject: actor.id }]);
     const body = await jsonBody(request);
     const batchId = uuid(body.batchId, "Lote"), quantity = Number(body.quantity);
     const name = typeof body.name === "string" ? body.name.trim() : "", email = typeof body.email === "string" ? body.email.trim() : "";

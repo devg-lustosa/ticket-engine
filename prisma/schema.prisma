@@ -404,6 +404,16 @@ model EmailDelivery {
   @@map("email_deliveries")
 }
 
+/// Contador de um limite de tentativas (TE-14). A chave é um hash; linhas vencidas são apagadas.
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime @map("reset_at")
+
+  @@index([resetAt])
+  @@map("rate_limits")
+}
+
 model Refund {
   id          String       @id @default(uuid())
   ticketId    String       @unique @map("ticket_id")

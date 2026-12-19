@@ -324,10 +324,10 @@ Com internet, já é garantido: o banco aceita só a primeira leitura. Sem inter
 Como dono da plataforma, quero limites contra robôs e uma revisão de segurança antes de lançar, para evitar fraude, compra em massa e vazamento de dados.
 
 **Critérios de aceite**
-- [ ] Limite de tentativas por IP e por usuário em login, cadastro, checkout, cupom e check-in.
-- [ ] Revisão de todas as rotas antigas: permissão, upload de imagens e campos de texto.
-- [ ] Cabeçalhos de segurança configurados.
-- [ ] Relatório com o que foi encontrado e corrigido.
+- [x] Limite de tentativas por IP e por usuário em login, cadastro, checkout, cupom e check-in.
+- [x] Revisão de todas as rotas antigas: permissão, upload de imagens e campos de texto.
+- [x] Cabeçalhos de segurança configurados.
+- [x] Relatório com o que foi encontrado e corrigido: [docs/seguranca.md](docs/seguranca.md).
 
 **Depende de:** TE-01
 

@@ -75,7 +75,7 @@ async function otherOrganization(index = 90) {
 
 beforeEach(async () => {
   if (new URL(process.env.DATABASE_URL!).pathname !== "/ticket_engine_test") throw new Error("Banco descartável obrigatório.");
-  await prisma.$executeRaw`TRUNCATE TABLE refunds, tickets, payments, coupons, batches, events, organization_members, organizations, users CASCADE`;
+  await prisma.$executeRaw`TRUNCATE TABLE rate_limits, refunds, tickets, payments, coupons, batches, events, organization_members, organizations, users CASCADE`;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
   vi.stubEnv("ENABLE_CREDIT_CARD", "true");

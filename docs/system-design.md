@@ -44,6 +44,8 @@ Não há microsserviços, broker ou Redis. O navegador não recebe Prisma, senha
 | Escopo por organização e resumo do papel | [organization.service.ts](../src/services/organization.service.ts) | Painel, eventos, cupons, cortesias, borderô, portaria |
 | Equipe da organização | [team.service.ts](../src/services/team.service.ts) | `/api/painel/equipe` |
 | Autorização e transição de entrada | [gate.service.ts](../src/services/gate.service.ts) | Check-in e sincronização |
+| Limites de tentativas | [rate-limit.service.ts](../src/services/rate-limit.service.ts) | Login, cadastro, checkout, cupom, check-in e rotas de conta |
+| Validação de evento, imagem e dados pessoais | [event-input.ts](../src/lib/event-input.ts), [images.ts](../src/lib/images.ts), [user-input.ts](../src/lib/user-input.ts) | Painel de eventos, perfil, cadastro, catálogo |
 | Centavos e rateio | [money.ts](../src/lib/money.ts) | Checkout, estorno e vendas |
 
 Os serviços são extrações dos fluxos críticos, não uma regra universal de camadas para todo arquivo antigo. A API resolve contexto HTTP e identidade; o serviço protege invariantes; Prisma executa transações. Chamadas ao Asaas ficam fora das transações para não segurar a conexão enquanto a rede responde.
@@ -212,6 +214,7 @@ Migrations são aditivas. Banco vazio recebe baseline e expansão por `migrate d
 - Ainda não há papéis finos por evento (TE-23). O pedido de organizador não confere CNPJ em base externa (Receita) nem verifica o telefone: a conferência é manual, na aprovação. A carteira Asaas continua no usuário criador do evento até a TE-06. A página pública do evento ainda mostra o nome de quem criou, não o da organização.
 - O QR do e-mail é gerado como PNG no servidor e enviado como anexo inline por CID; não usa um gerador público externo. A conta do comprador continua sendo a fonte do ingresso.
 - Sem agendador chamando `/api/cron/emails`, uma tentativa atrasada só anda quando outra compra, cortesia, transferência ou reenvio acontece. O agendador depende da hospedagem (TE-10). Entrega em Gmail, Outlook e celular ainda não foi testada; exige o domínio verificado. Cortesias emitidas antes da fila não têm o e-mail do convidado registrado: o reenvio pelo organizador vai para o e-mail da conta dona do ingresso.
+- Limites de tentativas, cabeçalhos e a revisão das rotas estão em [Segurança](seguranca.md). Os contadores ficam no PostgreSQL (`rate_limits`); se a tabela falhar, a ação passa e o erro é registrado.
 - Falhas internas retornam mensagem genérica e não serializam erros Axios com headers e cartão. Isso não substitui política de retenção, monitoramento e revisão dos demais endpoints.
 - Testes com gateway simulado comprovam regras locais. Sandbox, câmera, áudio, leitor de tela e carga em infraestrutura equivalente são validações separadas.
 

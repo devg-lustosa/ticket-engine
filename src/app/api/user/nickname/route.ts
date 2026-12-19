@@ -1,53 +1,24 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import { nicknameOf } from "@/lib/user-input";
+import { enforceRateLimits } from "@/services/rate-limit.service";
 
-export async function PATCH(request: NextRequest) {
+export async function PATCH(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    assertSameOrigin(request);
+    const actor = await requireActor();
+    await enforceRateLimits([{ name: "profileUser", subject: actor.id }]);
+    const nickname = nicknameOf((await jsonBody(request, 2048)).nickname);
+    if (!nickname) throw new ApiError(400, "O nickname deve ter de 3 a 20 letras, números, pontos (.) ou underlines (_).");
 
-    if (!user) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
-    }
-
-    const { nickname } = await request.json();
-
-    if (!nickname || typeof nickname !== "string") {
-      return NextResponse.json({ error: "Nickname inválido" }, { status: 400 });
-    }
-
-    // Validate regex (letters, numbers, underscores, periods)
-    const isValid = /^[a-zA-Z0-9_.]+$/.test(nickname);
-    if (!isValid) {
-      return NextResponse.json({ error: "O nickname deve conter apenas letras, números, pontos (.) e underlines (_)" }, { status: 400 });
-    }
-
-    // Convert to lowercase
-    const normalizedNickname = nickname.toLowerCase();
-
-    // Check availability
-    const existingUser = await prisma.user.findFirst({
-      where: {
-        nickname: {
-          equals: normalizedNickname,
-          mode: "insensitive"
-        }
-      },
-    });
-
-    if (existingUser && existingUser.authId !== user.id) {
-      return NextResponse.json({ error: "Esse nickname já está em uso" }, { status: 409 });
-    }
-
-    const updatedUser = await prisma.user.update({
-      where: { authId: user.id },
-      data: { nickname: normalizedNickname },
-    });
-
-    return NextResponse.json({ success: true, user: updatedUser });
-  } catch (error: any) {
-    console.error("[api/user/nickname]", error);
-    return NextResponse.json({ error: "Erro interno: " + error.message }, { status: 500 });
+    const taken = await prisma.user.findFirst({ where: { nickname: { equals: nickname, mode: "insensitive" }, id: { not: actor.id } }, select: { id: true } });
+    if (taken) throw new ApiError(409, "Esse nickname já está em uso");
+    await prisma.user.update({ where: { id: actor.id }, data: { nickname } });
+    return NextResponse.json({ success: true, nickname });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return apiError(new ApiError(409, "Esse nickname já está em uso"));
+    return apiError(error);
   }
 }

@@ -511,7 +511,7 @@ export function EditEventoForm({ organizerId, initialData }: { organizerId: stri
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp"
               className="hidden"
               onChange={handleCoverFile}
             />
@@ -525,7 +525,7 @@ export function EditEventoForm({ organizerId, initialData }: { organizerId: stri
             <Field label="URL da imagem">
               <input
                 className={inputCls}
-                placeholder="https://exemplo.com/banner.jpg"
+                placeholder="https://images.unsplash.com/..."
                 value={form.coverImageUrl}
                 onChange={(e) => {
                   setField("coverImageUrl", e.target.value);

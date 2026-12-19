@@ -177,6 +177,7 @@ docs/           documentação técnica
 |---|---|
 | [System Design](docs/system-design.md) | Stack, entidades, fluxos de compra, estorno, portaria, taxa e limites |
 | [Design System](docs/design-system.md) | Jornadas por perfil, navegação, componentes e acessibilidade |
+| [Segurança](docs/seguranca.md) | Revisão das rotas, limites de tentativas, cabeçalhos e o que falta configurar |
 | [Produção](docs/producao.md) | Saúde, alerta de erros, backup, agendadores e publicação |
 | [Desenvolvimento local](docs/desenvolvimento-local.md) | Ambiente gerenciado, diagnóstico e Playwright |
 | [Validação local](docs/testes-locais.md) | Resultados das rodadas de teste e comandos E2E |

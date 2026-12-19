@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { apiError, assertSameOrigin, jsonBody, requireActor, uuid, ApiError } from "@/lib/api";
 import { performCheckin } from "@/services/gate.service";
+import { byIp, enforceRateLimits } from "@/services/rate-limit.service";
 
 export async function POST(request: Request) {
   try {
     assertSameOrigin(request);
     const actor = await requireActor(["STAFF", "ORGANIZER"]);
+    await enforceRateLimits([{ name: "checkinUser", subject: actor.id }, byIp("checkinIp", request.headers)]);
     const body = await jsonBody(request);
     if (body.actorId !== undefined && body.actorId !== actor.id) throw new ApiError(409, "A sessão mudou. Recarregue a portaria.", "SESSION_CHANGED");
     const eventId = uuid(body.eventId, "Evento");

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { displayableImage } from "@/lib/images";
 import { unstable_cache } from "next/cache";
 
 // Separação de Backend: Função que busca eventos com cache do Next.js
@@ -11,7 +12,7 @@ export const getPublishedEvents = unstable_cache(
       select: { id: true, slug: true, title: true, venue: true, city: true, date: true, coverImage: true,
         batches: { select: { price: true, soldQty: true, totalQty: true, startAt: true, endAt: true } } },
     });
-    return events.map(event => ({ ...event, date: event.date.toISOString(), batches: event.batches.map(batch => ({ ...batch,
+    return events.map(event => ({ ...event, coverImage: displayableImage(event.coverImage), date: event.date.toISOString(), batches: event.batches.map(batch => ({ ...batch,
       price: Number(batch.price), startAt: batch.startAt?.toISOString() ?? null, endAt: batch.endAt?.toISOString() ?? null,
     })) }));
   },
@@ -37,7 +38,7 @@ export const getEventBySlug = unstable_cache(
           },
         },
       });
-      return event;
+      return event && { ...event, coverImage: displayableImage(event.coverImage) };
     } catch (error) {
       console.error("Error fetching event by slug:", error);
       return null;
@@ -60,6 +61,7 @@ export async function getAllEventSlugs() {
 }
 
 export const getEventAttendees = unstable_cache(
+  // A resposta vai para uma página pública: só o que a tela mostra (primeiro nome, nickname e foto).
   async (eventId: string) => {
     try {
       const tickets = await prisma.ticket.findMany({
@@ -71,7 +73,6 @@ export const getEventAttendees = unstable_cache(
         select: {
           user: {
             select: {
-              id: true,
               name: true,
               nickname: true,
               avatarUrl: true,
@@ -81,12 +82,12 @@ export const getEventAttendees = unstable_cache(
         distinct: ["userId"],
       });
 
-      return tickets.map((t) => t.user);
+      return tickets.map(({ user }) => ({ firstName: user.name.trim().split(/\s+/)[0] || "Participante", nickname: user.nickname, avatarUrl: displayableImage(user.avatarUrl) }));
     } catch (error) {
       console.error("Error fetching event attendees:", error);
       return [];
     }
   },
-  ["event-attendees"],
+  ["event-attendees-v2"],
   { revalidate: 60, tags: ["event-attendees"] }
 );

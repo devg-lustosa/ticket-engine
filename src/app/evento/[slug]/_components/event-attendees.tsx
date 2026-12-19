@@ -5,8 +5,7 @@ import Image from "next/image";
 import { Users, X } from "lucide-react";
 
 interface Attendee {
-  id: string;
-  name: string;
+  firstName: string;
   nickname: string | null;
   avatarUrl: string | null;
 }
@@ -44,13 +43,13 @@ export function EventAttendees({ attendees }: { attendees: Attendee[] }) {
           <div className="flex flex-col gap-6">
             <div className="flex items-center">
               <div className="flex -space-x-3 overflow-hidden">
-                {previewAttendees.map((att) => (
-                  <div key={att.id} className="relative w-12 h-12 rounded-full border-2 border-[var(--muted)] bg-[var(--background)] flex items-center justify-center overflow-hidden shrink-0">
+                {previewAttendees.map((att, index) => (
+                  <div key={index} className="relative w-12 h-12 rounded-full border-2 border-[var(--muted)] bg-[var(--background)] flex items-center justify-center overflow-hidden shrink-0">
                     {att.avatarUrl ? (
-                      <Image src={att.avatarUrl} alt={att.name} fill className="object-cover" />
+                      <Image src={att.avatarUrl} alt={att.nickname || att.firstName} fill className="object-cover" />
                     ) : (
                       <span className="text-sm font-bold text-[var(--muted-fg)]">
-                        {att.name.charAt(0).toUpperCase()}
+                        {att.firstName.charAt(0).toUpperCase()}
                       </span>
                     )}
                   </div>
@@ -98,11 +97,11 @@ export function EventAttendees({ attendees }: { attendees: Attendee[] }) {
             {/* Conteúdo (Scrollável) */}
             <div className="p-6 overflow-y-auto">
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                {attendees.map((att) => (
-                  <div key={att.id} className="bg-[var(--background)] rounded-xl border border-[var(--border)] overflow-hidden hover:border-[var(--brand-500)]/30 transition-colors">
+                {attendees.map((att, index) => (
+                  <div key={index} className="bg-[var(--background)] rounded-xl border border-[var(--border)] overflow-hidden hover:border-[var(--brand-500)]/30 transition-colors">
                     <div className="relative w-full aspect-square bg-[var(--muted)]">
                       {att.avatarUrl ? (
-                        <Image src={att.avatarUrl} alt={att.name} fill className="object-cover" />
+                        <Image src={att.avatarUrl} alt={att.nickname || att.firstName} fill className="object-cover" />
                       ) : (
                         <div className="absolute inset-0 flex items-center justify-center">
                           <Users size={32} className="text-[var(--muted-fg)]/30" />
@@ -110,11 +109,11 @@ export function EventAttendees({ attendees }: { attendees: Attendee[] }) {
                       )}
                     </div>
                     <div className="p-3">
-                      <p className="font-bold text-[var(--foreground)] text-sm truncate" title={att.nickname || att.name.split(' ')[0]}>
-                        {att.nickname || att.name.split(' ')[0]}
+                      <p className="font-bold text-[var(--foreground)] text-sm truncate" title={att.nickname || att.firstName}>
+                        {att.nickname || att.firstName}
                       </p>
-                      <p className="text-xs text-[var(--muted-fg)] truncate" title={att.name.split(' ')[0]}>
-                        {att.name.split(' ')[0]}
+                      <p className="text-xs text-[var(--muted-fg)] truncate" title={att.firstName}>
+                        {att.firstName}
                       </p>
                     </div>
                   </div>

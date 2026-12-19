@@ -509,7 +509,7 @@ export function NovoEventoForm({ organizations }: { organizations: { id: string;
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/png,image/jpeg,image/webp"
               className="hidden"
               onChange={handleCoverFile}
             />
@@ -523,7 +523,7 @@ export function NovoEventoForm({ organizations }: { organizations: { id: string;
             <Field label="URL da imagem">
               <input
                 className={inputCls}
-                placeholder="https://exemplo.com/banner.jpg"
+                placeholder="https://images.unsplash.com/..."
                 value={form.coverImageUrl}
                 onChange={(e) => {
                   setField("coverImageUrl", e.target.value);

@@ -147,7 +147,7 @@ O runtime foi exercitado com devDependencies omitidas. A instância temporária 
 5. Validar remetente e entrega de e-mail. Quatro avisos baixos de dependências seguem registrados; não foram forçados overrides incompatíveis.
 6. Inspecionar hospedagem, segredos, backup/restauração e permissões de produção. Não há isolamento multicasas nem vínculo de equipe por evento; não apresentar o modelo atual como SaaS multitenant.
 
-Não houve auditoria completa de XSS, SQL injection, upload, rate limit ou todas as rotas legadas. Foram corrigidas as falhas reproduzidas e fronteiras diretamente envolvidas; build verde não significa sistema inviolável.
+Nesta entrega não houve auditoria completa de XSS, SQL injection, upload, rate limit ou todas as rotas legadas; a revisão das rotas veio depois, na TE-14 ([Segurança](seguranca.md)). Foram corrigidas as falhas reproduzidas e fronteiras diretamente envolvidas; build verde não significa sistema inviolável.
 
 ## Documentos para entender o sistema
 

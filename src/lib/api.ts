@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import type { Role } from "@prisma/client";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public code = "INVALID_REQUEST") { super(message); }
+  /** `retryAfter`: segundos até poder tentar de novo, enviado no cabeçalho Retry-After. */
+  constructor(public status: number, message: string, public code = "INVALID_REQUEST", public retryAfter?: number) { super(message); }
 }
 
 export function uuid(value: unknown, field = "ID"): string {
@@ -51,7 +52,7 @@ export async function requireActor(roles?: Role[]) {
 export type Actor = Awaited<ReturnType<typeof requireActor>>;
 
 export function apiError(error: unknown) {
-  if (error instanceof ApiError) return NextResponse.json({ success: false, error: error.message, code: error.code }, { status: error.status });
+  if (error instanceof ApiError) return NextResponse.json({ success: false, error: error.message, code: error.code }, { status: error.status, ...(error.retryAfter ? { headers: { "Retry-After": String(error.retryAfter) } } : {}) });
   // Axios errors contain authorization headers and card payloads; never log the object.
   console.error("[api] Falha interna:", error instanceof Error ? error.name : "UnknownError");
   return NextResponse.json({ error: "Erro interno. Tente novamente.", code: "INTERNAL_ERROR" }, { status: 500 });

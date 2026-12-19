@@ -45,7 +45,7 @@ export async function updatePrivacySettings(hideFromAttendees: boolean) {
 
     await prisma.user.update({
       where: { authId: authUser.id },
-      data: { hideFromAttendees },
+      data: { hideFromAttendees: hideFromAttendees === true },
     });
     
     return { success: true };

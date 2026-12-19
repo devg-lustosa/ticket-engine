@@ -1,51 +1,59 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import { cpfOf, nicknameOf, personName } from "@/lib/user-input";
+import { cpfInUse } from "@/services/account.service";
+import { enforceRateLimits } from "@/services/rate-limit.service";
 
-export async function PATCH(request: NextRequest) {
+const CPF_TAKEN = "Este CPF já está em uso por outra conta.", NICKNAME_TAKEN = "Este nickname já está em uso. Escolha outro.";
+
+/** Campos ausentes ficam como estão. CPF e nickname vazios também; telefone e nascimento vazios são apagados. */
+function profileInput(body: Record<string, unknown>) {
+  const data: { name?: string; cpf?: string; nickname?: string; phone?: string | null; birthDate?: Date | null } = {};
+  if (body.name !== undefined) {
+    const name = personName(body.name);
+    if (!name) throw new ApiError(400, "Nome inválido: use de 2 a 120 caracteres.");
+    data.name = name;
+  }
+  if (body.cpf) {
+    const cpf = cpfOf(body.cpf);
+    if (!cpf) throw new ApiError(400, "CPF inválido.");
+    data.cpf = cpf;
+  }
+  if (body.nickname) {
+    const nickname = nicknameOf(body.nickname);
+    if (!nickname) throw new ApiError(400, "O nickname deve ter de 3 a 20 letras, números, pontos (.) ou underlines (_).");
+    data.nickname = nickname;
+  }
+  if (body.phone !== undefined) {
+    if (body.phone && (typeof body.phone !== "string" || !/^\+?[\d\s()-]{8,20}$/.test(body.phone))) throw new ApiError(400, "Telefone inválido.");
+    data.phone = (body.phone as string) || null;
+  }
+  if (body.birthDate !== undefined) {
+    const raw = body.birthDate;
+    const date = typeof raw === "string" && /^\d{4}-\d{2}-\d{2}/.test(raw) && raw.length <= 30 ? new Date(raw) : null;
+    if (raw && (!date || !Number.isFinite(date.getTime()) || date.getUTCFullYear() < 1900 || date > new Date())) throw new ApiError(400, "Data de nascimento inválida.");
+    data.birthDate = raw ? date : null;
+  }
+  return data;
+}
+
+export async function PATCH(request: Request) {
   try {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    assertSameOrigin(request);
+    const actor = await requireActor();
+    await enforceRateLimits([{ name: "profileUser", subject: actor.id }]);
+    const data = profileInput(await jsonBody(request, 8192));
 
-    if (!user) {
-      return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
+    if (data.cpf && await cpfInUse(data.cpf, actor.authId)) throw new ApiError(409, CPF_TAKEN);
+    if (data.nickname && await prisma.user.findFirst({ where: { nickname: { equals: data.nickname, mode: "insensitive" }, id: { not: actor.id } }, select: { id: true } })) throw new ApiError(409, NICKNAME_TAKEN);
+    await prisma.user.update({ where: { id: actor.id }, data });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return apiError(new ApiError(409, String(error.meta?.target).includes("cpf") ? CPF_TAKEN : NICKNAME_TAKEN));
     }
-
-    const { name, cpf, phone, birthDate, nickname } = await request.json();
-
-    if (name !== undefined && (!name || name.trim().length < 2)) {
-      return NextResponse.json({ error: "Nome inválido" }, { status: 400 });
-    }
-
-    let parsedDate = null;
-    if (birthDate) {
-      parsedDate = new Date(birthDate);
-      if (isNaN(parsedDate.getTime())) {
-         return NextResponse.json({ error: "Data inválida" }, { status: 400 });
-      }
-    }
-
-    const updatedUser = await prisma.user.update({
-      where: { authId: user.id },
-      data: {
-        name: name || undefined,
-        cpf: cpf || undefined,
-        phone: phone || null,
-        birthDate: parsedDate,
-        nickname: nickname || undefined,
-      },
-    });
-
-    return NextResponse.json({ success: true, user: updatedUser });
-  } catch (error: any) {
-    console.error("[api/user/profile]", error);
-    // Tratar violação de unique constraint do CPF
-    if (error.code === 'P2002' && error.meta?.target?.includes('cpf')) {
-      return NextResponse.json({ error: "Este CPF já está em uso por outra conta." }, { status: 409 });
-    }
-    if (error.code === 'P2002' && error.meta?.target?.includes('nickname')) {
-      return NextResponse.json({ error: "Este nickname já está em uso. Escolha outro." }, { status: 409 });
-    }
-    return NextResponse.json({ error: "Erro interno no servidor" }, { status: 500 });
+    return apiError(error);
   }
 }

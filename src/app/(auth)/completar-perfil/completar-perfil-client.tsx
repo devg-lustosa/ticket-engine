@@ -136,6 +136,8 @@ export default function CompletarPerfilClient({ user }: { user: any }) {
                 value={formData.nickname}
                 onChange={(e) => setFormData({ ...formData, nickname: e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, "") })}
                 placeholder="seunick"
+                minLength={3}
+                maxLength={20}
                 className="w-full rounded-xl border border-border bg-muted pl-10 pr-4 py-3 text-sm text-foreground placeholder:text-muted-fg outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20"
               />
             </div>

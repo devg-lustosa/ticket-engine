@@ -1,6 +1,15 @@
 import crypto from "crypto";
 
-const SECRET = process.env.TICKET_SECRET_HASH!;
+/**
+ * O valor do .env.example é público no repositório. Em produção, um segredo ausente, curto ou
+ * igual ao exemplo impede a emissão em vez de gerar QR Codes previsíveis.
+ * Trocar o segredo não invalida ingressos já emitidos: o QR fica gravado no ingresso.
+ */
+function secret() {
+  const value = process.env.TICKET_SECRET_HASH ?? "";
+  if (process.env.NODE_ENV === "production" && (value.length < 32 || value.startsWith("change-me"))) throw new Error("TICKET_SECRET_HASH ausente ou fraco.");
+  return value;
+}
 
 /**
  * Gera um hash HMAC-SHA256 seguro para o QR Code do ingresso.
@@ -12,7 +21,7 @@ export function generateTicketHash(
   userId: string
 ): string {
   return crypto
-    .createHmac("sha256", SECRET)
+    .createHmac("sha256", secret())
     .update(`${ticketId}:${eventId}:${userId}`)
     .digest("hex");
 }

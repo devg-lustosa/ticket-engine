@@ -25,6 +25,8 @@ before(async () => {
 });
 afterEach(async () => {
   const ids = cases.splice(0);
+  // Cada cenário começa com os limites de tentativas zerados.
+  await prisma.rateLimit.deleteMany();
   const payments = await prisma.payment.findMany({ where: { tickets: { some: { batch: { eventId: { in: ids } } } } }, select: { id: true } });
   await prisma.refund.deleteMany({ where: { paymentId: { in: payments.map(payment => payment.id) } } });
   await prisma.ticket.deleteMany({ where: { batch: { eventId: { in: ids } } } });
@@ -40,7 +42,7 @@ async function api(actor, path, method = "GET", body, extraHeaders = {}) {
   }, ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}) });
   const type = response.headers.get("content-type");
   const data = type?.includes("application/json") ? await response.json() : null;
-  return { status: response.status, data, location: response.headers.get("location") };
+  return { status: response.status, data, location: response.headers.get("location"), headers: response.headers };
 }
 async function control(path = "/gateway", body) {
   const response = await fetch(state.controlUrl + path, { method: body ? "POST" : "GET", headers: { "Content-Type": "application/json", "x-e2e-control": state.token }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -84,6 +86,28 @@ test("deveExigirSessaoEPerfilNaPortaria", async () => {
   assert.equal((await api(staff, "/api/portaria/events")).status, 200);
   assert.equal((await api(null, "/api/test-env")).status, 404);
   assert.equal((await api(null, "/api/test-email?to=synthetic@example.test")).status, 404);
+});
+
+test("deveEnviarCabecalhosDeSegurancaEmPaginasEApis", async () => {
+  for (const path of ["/login", "/eventos", "/api/health", "/nao-existe"]) {
+    const { headers } = await api(null, path);
+    assert.match(headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/, path);
+    assert.equal(headers.get("x-content-type-options"), "nosniff", path);
+    assert.equal(headers.get("x-frame-options"), "DENY", path);
+    assert.equal(headers.get("x-powered-by"), null, path);
+  }
+});
+
+test("deveLimitarTentativasDeCupomPorPessoaESemSessaoRecusar", async () => {
+  const { event } = await fixture();
+  const guess = (actor, index) => api(actor, "/api/checkout/validate-coupon", "POST", { code: "CHUTE" + index, eventId: event.id });
+  assert.equal((await guess(null, 0)).status, 401);
+  const results = await Promise.all(Array.from({ length: 25 }, (_, index) => guess(buyer, index)));
+  assert.equal(results.filter(result => result.status === 404).length, 20);
+  const blocked = results.filter(result => result.status === 429);
+  assert.equal(blocked.length, 5);
+  assert.ok(Number(blocked[0].headers.get("retry-after")) > 0);
+  assert.equal((await guess(organizer, 0)).status, 404);
 });
 
 test("deveRecusarJsonInvalidoCpfFalsoParcelamentoEExcessoDeIngressos", async () => {

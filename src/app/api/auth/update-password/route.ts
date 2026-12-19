@@ -1,40 +1,25 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { ApiError, apiError, assertSameOrigin, jsonBody, requireActor } from "@/lib/api";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { createClient } from "@/lib/supabase/server";
+import { newPasswordError } from "@/lib/user-input";
+import { enforceRateLimits } from "@/services/rate-limit.service";
 
 export async function POST(request: Request) {
   try {
+    assertSameOrigin(request);
+    const actor = await requireActor();
+    await enforceRateLimits([{ name: "passwordChangeUser", subject: actor.authId }]);
+    const { password } = await jsonBody(request, 2048);
+    const invalid = newPasswordError(password);
+    if (invalid) throw new ApiError(400, invalid);
+
     const supabase = await createClient();
-    
-    // Verifica se o usuário está logado
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-    }
-
-    const { password } = await request.json();
-
-    if (!password || password.length < 6) {
-      return NextResponse.json(
-        { error: "A senha deve ter no mínimo 6 caracteres." },
-        { status: 400 }
-      );
-    }
-
-    // Atualiza a senha no Supabase Auth
-    const { error } = await supabase.auth.updateUser({
-      password: password
-    });
-
-    if (error) {
-      return NextResponse.json({ error: authErrorMessage(error) }, { status: 400 });
-    }
+    const { error } = await supabase.auth.updateUser({ password: password as string });
+    if (error) throw new ApiError(400, authErrorMessage(error));
+    // Quem tinha a senha antiga em outro aparelho perde o acesso.
+    await supabase.auth.signOut({ scope: "others" });
 
     return NextResponse.json({ success: true });
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: "Erro interno ao atualizar senha." },
-      { status: 500 }
-    );
-  }
+  } catch (error) { return apiError(error); }
 }

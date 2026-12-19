@@ -30,7 +30,7 @@ let phase = "preparando", database, prisma, app, fixture, catalogFault = false;
 const actors = [], authIds = [];
 const log = fs.openSync("supabase/.temp/e2e-app.log", "w");
 const runtimeEnv = { ...process.env, TICKET_ENGINE_E2E: "1", NODE_ENV: "production", NEXT_PUBLIC_SITE_URL: appUrl,
-  ASAAS_ENV: "sandbox", ASAAS_API_KEY: "synthetic-e2e-only", ASAAS_WEBHOOK_SECRET: "synthetic-e2e-webhook", RESEND_API_KEY: "",
+  ASAAS_ENV: "sandbox", ASAAS_API_KEY: "synthetic-e2e-only", ASAAS_WEBHOOK_SECRET: "synthetic-e2e-webhook", TICKET_SECRET_HASH: "synthetic-e2e-ticket-secret-" + randomUUID(), RESEND_API_KEY: "",
   NEXT_PUBLIC_MAPBOX_TOKEN: "", ENABLE_CREDIT_CARD: "true", E2E_CONTROL_TOKEN: token, E2E_GATEWAY_PORT: "3103" };
 
 function cpf(index) {
@@ -111,6 +111,8 @@ const control = http.createServer(async (request, response) => {
       const requesterId = actors[5].id;
       await prisma.organization.deleteMany({ where: { requestedById: requesterId } });
       await prisma.user.update({ where: { id: requesterId }, data: { role: "BUYER" } });
+      // A jornada repete o pedido em cada largura e repetição: o limite por hora não vale entre elas.
+      await prisma.rateLimit.deleteMany({ where: { key: { startsWith: "organizerRequestUser:" } } });
       response.end("{}"); return;
     }
     if (request.url === "/cancel-ticket") {
