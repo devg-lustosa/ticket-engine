@@ -49,6 +49,7 @@ describe("imagens", () => {
   });
 
   it("deveAceitarFotosDoSupabaseConfigurado", () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://projeto.supabase.co");
     expect(displayableImage("http://127.0.0.1:54321/storage/v1/object/public/avatars/a.png")).toBeNull();
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
     expect(displayableImage("http://127.0.0.1:54321/storage/v1/object/public/avatars/a.png")).not.toBeNull();
